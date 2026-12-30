@@ -7,8 +7,10 @@ const DROP_FRAMES := 90
 ## Long enough for a Poop to fall from the Gull's highest point.
 const FALL_FRAMES := 150
 ## Long enough for a Poop to time out in the air.
-const EXPIRE_FRAMES := 660
+static var expire_frames := int((Ballistics.MAX_FALL_TIME + 1.0) * FRAMES_PER_SECOND)
 const POPUP_TOLERANCE := 0.1
+const POPUP_RISE := 2.0
+const MAX_BLOB_LIFT := 0.15
 ## Where the Hit Zone tests stand a Human: off the sidewalks and away from the building.
 const ZONE_SPOT := Vector3(0, 0, 60)
 const WALK_SECONDS := 60
@@ -423,7 +425,7 @@ func test_hit_scores_on_screen() -> void:
 	var popups := tree.get_nodes_in_group(ScorePopup.GROUP)
 	eq(popups.size(), 1, "one popup")
 	if popups.size() == 1:
-		eq((popups[0] as ScorePopup).text, "+100", "popup text")
+		eq((popups[0] as ScorePopup).text, "HEAD +100", "popup text")
 		var color := (popups[0] as ScorePopup).modulate
 		eq(Color(color.r, color.g, color.b), ScorePopup.HEAD_COLOR, "head popup is gold")
 	eq((run.get_node("Hud/%Score") as Label).text, "100", "Score label")
@@ -455,7 +457,7 @@ func test_expired_poop_is_a_miss() -> void:
 	run.scorekeeper.hit(Human.Zone.HEAD, Human.Protection.NONE)
 	for i in 2:
 		run.spawn_poop(Vector3(0, 30, 0), Vector3(0, 200, 0))
-	await step(EXPIRE_FRAMES)
+	await step(expire_frames)
 	eq(run.scorekeeper.combo, 0, "two expired Poops end the Combo")
 
 
@@ -465,22 +467,25 @@ func test_combo_label_and_popup_colors() -> void:
 	run.get_node("Hud").refresh(run)
 	eq((run.get_node("Hud/%Combo") as Label).text, "Combo 4  x2", "Combo text")
 	eq((run.get_node("Hud/%Combo") as Label).visible, true, "Combo shown")
-	var white := ScorePopup.show_points(run, Vector3.ZERO, 50)
+	var white := ScorePopup.show_points(run, Vector3.ZERO, 50, Human.Zone.TORSO)
 	eq(white.modulate, ScorePopup.BODY_COLOR, "body popup is white")
-	var gold := ScorePopup.show_points(run, Vector3.ZERO, 100, true)
+	var gold := ScorePopup.show_points(run, Vector3.ZERO, 100, Human.Zone.HEAD)
 	eq(gold.modulate, ScorePopup.HEAD_COLOR, "head popup is gold")
 
 
 func test_popup_rises_fades_and_frees_itself() -> void:
 	var parent: Node3D = add(Node3D.new())
-	var popup := ScorePopup.show_points(parent, Vector3(0, 3, 0), 100)
+	var popup := ScorePopup.show_points(parent, Vector3(0, 3, 0), 100, Human.Zone.HEAD)
 	ok(popup.is_in_group(ScorePopup.GROUP), "in the popups group")
 	eq(popup.billboard, BaseMaterial3D.BILLBOARD_ENABLED, "faces the camera")
-	await step(FRAMES_PER_SECOND / 2)
-	near(popup.position.y, 3.0 + 0.5 * 2.0, POPUP_TOLERANCE, "half way up a 2 m rise after half a second")
+	ok(popup.fixed_size, "same size on screen from any height")
+	ok(popup.no_depth_test, "never hidden behind anything")
+	eq(popup.text, "HEAD +100", "zone and points")
+	await step(int(ScorePopup.LIFETIME * FRAMES_PER_SECOND / 2.0))
+	near(popup.position.y, 3.0 + 0.5 * POPUP_RISE, POPUP_TOLERANCE, "half way up a 2 m rise after half its life")
 	ok(popup.modulate.a < 1.0 and popup.modulate.a > 0.0, "fading, a %s" % popup.modulate.a)
-	await step(FRAMES_PER_SECOND)
-	ok(not is_instance_valid(popup), "freed after its second")
+	await step(int(ScorePopup.LIFETIME * FRAMES_PER_SECOND / 2.0) + SETTLE_FRAMES)
+	ok(not is_instance_valid(popup), "freed after its life")
 
 
 func test_splat_follows_its_human_and_clears_on_relocation() -> void:
@@ -505,3 +510,100 @@ func test_splat_cap_counts_splats_on_humans() -> void:
 	Splat.place(run, Vector3.ZERO, Vector3.UP)
 	eq(tree.get_nodes_in_group(Splat.GROUP).size(), Splat.MAX_SPLATS, "still capped")
 	eq(human.get_children().filter(func(child: Node) -> bool: return child is Splat).size(), Splat.MAX_SPLATS - 1, "the oldest, on the Human, went")
+
+
+func test_torso_hit_gives_a_white_popup() -> void:
+	await _drop_on(0.5, Human.Protection.NONE)
+	var popups := tree.get_nodes_in_group(ScorePopup.GROUP)
+	eq(popups.size(), 1, "one popup")
+	if popups.size() == 1:
+		var popup: ScorePopup = popups[0]
+		eq(popup.text, "TORSO +50", "zone and points")
+		eq(Color(popup.modulate.r, popup.modulate.g, popup.modulate.b), ScorePopup.BODY_COLOR, "white")
+
+
+func test_surface_of_projects_onto_the_zone() -> void:
+	var human := add(Human.new()) as Human
+	var inside_head := human.surface_of(Human.Zone.HEAD, Vector3(0, Human.HEAD_CENTER_Y, 0.1))
+	near(inside_head.position, Vector3(0, Human.HEAD_CENTER_Y, Human.HEAD_RADIUS), 0.001, "pushed out to the head sphere")
+	near(inside_head.normal, Vector3.BACK, 0.001, "head normal points out")
+	var inside_torso := human.surface_of(Human.Zone.TORSO, Vector3(0.5, Human.TORSO_CENTER_Y, 0.0))
+	near(inside_torso.position, Vector3(Human.TORSO_SIZE.x / 2.0, Human.TORSO_CENTER_Y, 0.0), 0.001, "pushed out to the torso side")
+	near(inside_torso.normal, Vector3.RIGHT, 0.001, "torso side normal")
+	var on_top := human.surface_of(Human.Zone.LEGS, Vector3(0.1, Human.LEGS_CENTER_Y + Human.LEGS_SIZE.y / 2.0, 0.1))
+	near(on_top.normal, Vector3.UP, 0.001, "legs top normal")
+	human.dress(Human.Protection.HAT)
+	near(human.surface_of(Human.Zone.HEAD, Vector3(0, Human.HEAD_CENTER_Y, 0.1)).position.z, Human.HAT_HEAD_RADIUS, 0.001, "a hat shrinks the surface")
+
+
+func test_hit_leaves_a_small_blob_on_the_zone() -> void:
+	var hit := await _drop_on(0.0, Human.Protection.NONE)
+	var human := Human.from_hit(hit)
+	var splat: Splat = tree.get_nodes_in_group(Splat.GROUP)[0]
+	var centre := human.global_position + Vector3(0, Human.HEAD_CENTER_Y, 0)
+	var distance := splat.global_position.distance_to(centre)
+	ok(distance >= Human.HEAD_RADIUS - 0.001 and distance <= Human.HEAD_RADIUS + MAX_BLOB_LIFT, "on the head surface, %s from its centre" % distance)
+	var width := splat.global_basis.get_scale().x * splat.mesh.get_aabb().size.x
+	ok(width >= 0.2 - 0.001 and width <= 0.35 + 0.001, "small, width %s" % width)
+
+
+func test_hit_flinches_the_human() -> void:
+	var human := add(Human.new()) as Human
+	var visual: Node3D = human.get_node("Visual")
+	human.react()
+	await step(Human.REACT_FRAMES / 4)
+	ok(visual.scale.y < 1.0, "squashed, y %s" % visual.scale.y)
+	await step(Human.REACT_FRAMES * 2)
+	eq(visual.scale, Vector3.ONE, "back to normal")
+
+
+func test_hit_puffs_and_the_human_speaks() -> void:
+	var run := await Fixtures.start_run(self)
+	var human := Fixtures.keep_humans(run, 1)[0]
+	human.speed = 0.0
+	human.position = ZONE_SPOT
+	run.wind = Wind.steady(Vector3.ZERO)
+	var seen := {}
+	run.poop_landed.connect(func(_hit: Dictionary) -> void:
+		seen.puffs = tree.get_nodes_in_group(HitPuff.GROUP).size()
+		seen.bubbles = human.get_children().filter(func(child: Node) -> bool: return child is SpeechBubble))
+	run.spawn_poop(ZONE_SPOT + Vector3(0, DROP_HEIGHT, 0), Vector3.ZERO)
+	for frame in DROP_FRAMES:
+		if seen.has("puffs"):
+			break
+		await step(1)
+	await step(Human.REACT_FRAMES / 4)
+	ok(human.get_node("Visual").scale.y < 1.0, "the Human flinched when hit")
+	eq(seen.get("puffs"), 1, "one puff")
+	var bubbles: Array = seen.get("bubbles", [])
+	eq(bubbles.size(), 1, "one speech bubble on the Human")
+	if bubbles.size() == 1:
+		ok(SpeechBubble.LINES.has(bubbles[0].text), "says one of its lines")
+		ok(bubbles[0].fixed_size and bubbles[0].no_depth_test, "readable from the air")
+	await step(int(maxf(HitPuff.LIFETIME, SpeechBubble.LIFETIME) * FRAMES_PER_SECOND) + SETTLE_FRAMES)
+	eq(tree.get_nodes_in_group(HitPuff.GROUP).size(), 0, "the puff cleans itself up")
+	eq(human.get_children().filter(func(child: Node) -> bool: return child is SpeechBubble).size(), 0, "the bubble too")
+
+
+func test_puff_is_a_one_shot_of_cpu_particles() -> void:
+	var parent: Node3D = add(Node3D.new())
+	var puff := HitPuff.burst(parent, Vector3(1, 2, 3), Vector3.UP)
+	ok(puff is CPUParticles3D and puff.one_shot and puff.emitting, "one-shot CPU particles, emitting")
+	near(puff.global_position, Vector3(1, 2, 3), 0.001, "at the hit point")
+
+
+func test_hud_pulses_when_score_and_combo_grow() -> void:
+	var run := await Fixtures.start_run(self)
+	var hud: Hud = run.get_node("Hud")
+	var score: Label = hud.get_node("%Score")
+	var combo: Label = hud.get_node("%Combo")
+	run.scorekeeper.hit(Human.Zone.HEAD, Human.Protection.NONE)
+	hud.refresh(run)
+	await step(2)
+	ok(score.scale.x > 1.0, "Score pulsed, %s" % score.scale)
+	ok(combo.scale.x > 1.0, "Combo pulsed, %s" % combo.scale)
+	await step(SETTLE_FRAMES)
+	eq(score.scale, Vector2.ONE, "Score settled")
+	hud.refresh(run)
+	await step(2)
+	eq(score.scale, Vector2.ONE, "no pulse when nothing grew")

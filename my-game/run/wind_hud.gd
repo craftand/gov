@@ -10,12 +10,7 @@ const ARROW_CENTER := Vector2(-60.0, 60.0)
 const ARROW_POINTS := [Vector2(0, -22), Vector2(14, 14), Vector2(0, 6), Vector2(-14, 14)]
 const ARROW_COLOR := Color(0.9, 0.95, 1.0)
 const FONT_SIZE := 20
-const FONT_COLOR := Color.WHITE
-const FONT_OUTLINE_SIZE := 6
-const FONT_OUTLINE_COLOR := Color(0.05, 0.08, 0.15)
 const PANEL_RECT := Rect2(-176.0, 0.0, 176.0, 144.0)
-const PANEL_COLOR := Color(0.07, 0.1, 0.18, 0.72)
-const PANEL_RADIUS := 12
 
 var _root := Control.new()
 var _arrow := Polygon2D.new()
@@ -40,19 +35,13 @@ func _ready() -> void:
 	var panel := Panel.new()
 	panel.position = PANEL_RECT.position
 	panel.size = PANEL_RECT.size
-	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL_COLOR
-	style.set_corner_radius_all(PANEL_RADIUS)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", HudStyle.panel())
 	_root.add_child(panel)
 	_arrow.polygon = PackedVector2Array(ARROW_POINTS)
 	_arrow.color = ARROW_COLOR
 	_arrow.position = ARROW_CENTER
 	_root.add_child(_arrow)
-	_label.add_theme_font_size_override("font_size", FONT_SIZE)
-	_label.add_theme_color_override("font_color", FONT_COLOR)
-	_label.add_theme_color_override("font_outline_color", FONT_OUTLINE_COLOR)
-	_label.add_theme_constant_override("outline_size", FONT_OUTLINE_SIZE)
+	HudStyle.style_label(_label, FONT_SIZE)
 	_label.position = Vector2(-2.0 * MARGIN - 100.0, 2.0 * MARGIN + 60.0)
 	_root.add_child(_label)
 

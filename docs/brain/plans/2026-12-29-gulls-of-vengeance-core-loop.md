@@ -709,7 +709,7 @@ git commit -m "feat(scoring): score Hit Zones, Protection and Combo"
 - Modify: `my-game/run/run.gd`, `my-game/run/run.tscn`, `my-game/poop/splat.gd`
 - Test: `my-game/tests/test_humans.gd`
 
-**Interfaces — Produces:** `Run.scorekeeper: Scorekeeper`; `class_name ScorePopup extends Label3D`: `static func show_points(parent: Node3D, point: Vector3, points: int) -> ScorePopup` (group `popups`); `class_name Hud extends CanvasLayer`: `func refresh(run: Run) -> void`, with labels at the unique names `%Score` and `%Combo`.
+**Interfaces — Produces:** `Run.scorekeeper: Scorekeeper`; `class_name ScorePopup extends Label3D`: `static func show_points(parent: Node3D, point: Vector3, points: int, zone: Human.Zone) -> ScorePopup` (group `popups`; text `HEAD +100`, gold for the head; the plan first had no `zone` argument); `class_name Hud extends CanvasLayer`: `func refresh(run: Run) -> void`, with labels at the unique names `%Score` and `%Combo`.
 
 - [ ] **Step 1: Write failing tests,** with the zone-test setup from Task 11
   - `test_hit_scores_on_screen`: a head Hit gives `scorekeeper.score` 100, one node in `popups` with text `+100`, `%Score` text `100`, and a Splat that is a descendant of the Human.

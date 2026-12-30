@@ -10,8 +10,14 @@ const THICKNESS := 0.02
 ## Lift along the surface normal. Roads and sidewalks are meshes up to 0.17 m above the only collider, so it must clear that.
 const LIFT := 0.2
 const COLOR := Color(0.96, 0.96, 0.96)
+## A blob on a Human: a sphere of this width range, flattened to `BLOB_SQUASH` of its height.
+const BLOB_MIN_WIDTH := 0.2
+const BLOB_MAX_WIDTH := 0.35
+const BLOB_SQUASH := 0.6
+const BLOB_COLOR := Color(0.9, 0.9, 0.92)
 
 static var _shared_mesh: CylinderMesh
+static var _shared_blob: SphereMesh
 ## How many Splats have been placed, so the oldest can be told whatever it hangs from.
 static var _placed := 0
 
@@ -30,18 +36,32 @@ static func facing(normal: Vector3) -> Basis:
 static func place(parent: Node3D, point: Vector3, normal: Vector3) -> Splat:
 	var splat := Splat.new()
 	splat.mesh = _mesh()
+	var basis := facing(normal)
+	return _add(parent, splat, Transform3D(basis, point + basis.y * LIFT))
+
+
+## Places a small squashed blob of a Splat on a Human's skin, sitting on `point` with its flat side along `normal`, of a random size and turn.
+static func place_blob(parent: Node3D, point: Vector3, normal: Vector3) -> Splat:
+	var splat := Splat.new()
+	splat.mesh = _blob_mesh()
+	var width := randf_range(BLOB_MIN_WIDTH, BLOB_MAX_WIDTH)
+	var basis := facing(normal) * Basis(Vector3.UP, randf() * TAU)
+	basis = basis.scaled_local(Vector3(width, width * BLOB_SQUASH, width))
+	return _add(parent, splat, Transform3D(basis, point))
+
+
+static func _add(parent: Node3D, splat: Splat, global_xform: Transform3D) -> Splat:
 	splat.add_to_group(GROUP)
 	_placed += 1
 	splat.set_meta(SERIAL_META, _placed)
 	parent.add_child(splat)
-	var basis := facing(normal)
-	splat.global_transform = Transform3D(basis, point + basis.y * LIFT)
+	splat.global_transform = global_xform
 	splat.reset_physics_interpolation()
 	var splats := parent.get_tree().get_nodes_in_group(GROUP)
 	if splats.size() > MAX_SPLATS:
 		var oldest: Node = splats[0]
 		for other in splats:
-			if other.get_meta(SERIAL_META) < oldest.get_meta(SERIAL_META):
+			if other.get_meta(SERIAL_META, 0) < oldest.get_meta(SERIAL_META, 0):
 				oldest = other
 		oldest.get_parent().remove_child(oldest)
 		oldest.queue_free()
@@ -58,3 +78,15 @@ static func _mesh() -> CylinderMesh:
 		material.albedo_color = COLOR
 		_shared_mesh.material = material
 	return _shared_mesh
+
+
+## A unit-wide sphere, scaled per blob.
+static func _blob_mesh() -> SphereMesh:
+	if _shared_blob == null:
+		_shared_blob = SphereMesh.new()
+		_shared_blob.radius = 0.5
+		_shared_blob.height = 1.0
+		var material := StandardMaterial3D.new()
+		material.albedo_color = BLOB_COLOR
+		_shared_blob.material = material
+	return _shared_blob

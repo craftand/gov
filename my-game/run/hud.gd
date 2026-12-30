@@ -3,17 +3,19 @@ extends CanvasLayer
 ## Top-left readout of the Score and the Combo, in the same dark panel and outlined text as `WindHud`.
 
 const MARGIN := 24.0
-const FONT_SIZE := 28
-const FONT_COLOR := Color.WHITE
-const FONT_OUTLINE_SIZE := 6
-const FONT_OUTLINE_COLOR := Color(0.05, 0.08, 0.15)
-const PANEL_COLOR := Color(0.07, 0.1, 0.18, 0.72)
-const PANEL_RADIUS := 12
+const FONT_SIZE := 36
+## A label grows to this scale and settles back when its value grows.
+const PULSE_SCALE := 1.35
+const PULSE_IN := 0.08
+const PULSE_OUT := 0.25
 const PANEL_PADDING := 12
 
 @onready var _panel: PanelContainer = $Panel
 @onready var _score: Label = %Score
 @onready var _combo: Label = %Combo
+var _last_score := 0
+var _last_combo := 0
+var _pulses := {}
 
 
 ## The text for a Combo of `combo` Hits.
@@ -23,20 +25,30 @@ static func combo_text(combo: int) -> String:
 
 func _ready() -> void:
 	_panel.position = Vector2(MARGIN, MARGIN)
-	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL_COLOR
-	style.set_corner_radius_all(PANEL_RADIUS)
-	style.set_content_margin_all(PANEL_PADDING)
-	_panel.add_theme_stylebox_override("panel", style)
+	_panel.add_theme_stylebox_override("panel", HudStyle.panel(PANEL_PADDING))
 	for label in [_score, _combo]:
-		label.add_theme_font_size_override("font_size", FONT_SIZE)
-		label.add_theme_color_override("font_color", FONT_COLOR)
-		label.add_theme_color_override("font_outline_color", FONT_OUTLINE_COLOR)
-		label.add_theme_constant_override("outline_size", FONT_OUTLINE_SIZE)
+		HudStyle.style_label(label, FONT_SIZE)
 
 
-## Shows the Score and Combo of `run.scorekeeper`; the Combo is hidden at 0.
+## Shows the Score and Combo of `run.scorekeeper`; the Combo is hidden at 0. A value that grew pulses.
 func refresh(run: Run) -> void:
-	_score.text = str(run.scorekeeper.score)
-	_combo.text = combo_text(run.scorekeeper.combo)
-	_combo.visible = run.scorekeeper.combo > 0
+	var keeper := run.scorekeeper
+	_score.text = str(keeper.score)
+	_combo.text = combo_text(keeper.combo)
+	_combo.visible = keeper.combo > 0
+	if keeper.score > _last_score:
+		_pulse(_score)
+	if keeper.combo > _last_combo:
+		_pulse(_combo)
+	_last_score = keeper.score
+	_last_combo = keeper.combo
+
+
+func _pulse(label: Label) -> void:
+	if _pulses.has(label):
+		_pulses[label].kill()
+	label.pivot_offset = Vector2(0.0, label.size.y / 2.0)
+	var tween := create_tween()
+	tween.tween_property(label, "scale", Vector2.ONE * PULSE_SCALE, PULSE_IN)
+	tween.tween_property(label, "scale", Vector2.ONE, PULSE_OUT)
+	_pulses[label] = tween

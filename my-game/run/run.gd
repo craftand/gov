@@ -104,8 +104,12 @@ func _on_poop_landed(hit: Dictionary) -> void:
 	if human != null:
 		var zone := Human.zone_of(hit) as Human.Zone
 		var earned := scorekeeper.hit(zone, human.protection)
-		Splat.place(human, hit.position, hit.normal)
-		ScorePopup.show_points(self, hit.position, earned, zone == Human.Zone.HEAD)
+		var surface := human.surface_of(zone, hit.position)
+		Splat.place_blob(human, surface.position, surface.normal)
+		human.react()
+		HitPuff.burst(self, surface.position, surface.normal)
+		SpeechBubble.say(human)
+		ScorePopup.show_points(self, hit.position, earned, zone)
 	else:
 		scorekeeper.miss()
 		if not hit.is_empty():

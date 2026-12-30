@@ -14,6 +14,7 @@ const MAX_MULTIPLIER := 5
 
 
 ## The score multiplier at `combo` consecutive Hits.
+@warning_ignore("integer_division")
 static func multiplier(combo: int) -> int:
 	return clampi(1 + maxi(combo - 1, 0) / HITS_PER_STEP, 1, MAX_MULTIPLIER)
 

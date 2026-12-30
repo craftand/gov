@@ -12,6 +12,12 @@ const ZONE_LAYER := 4
 const ZONE_META := &"zone"
 const NO_ZONE := -1
 
+## A Hit squashes the Human for `REACT_IN` seconds, then lets it spring back over `REACT_OUT`.
+const REACT_SQUASH := Vector3(1.2, 0.75, 1.2)
+const REACT_IN := 0.08
+const REACT_OUT := 0.22
+const REACT_FRAMES := 18
+
 const HEAD_CENTER_Y := 2.2
 const HEAD_RADIUS := 0.4
 const HAT_HEAD_RADIUS := 0.28
@@ -53,6 +59,7 @@ var _along := 0.0
 var _heading := 1.0
 
 var _visual := Node3D.new()
+var _reaction: Tween
 var _shirt := StandardMaterial3D.new()
 var _trousers := StandardMaterial3D.new()
 var _torso_look: MeshInstance3D
@@ -63,6 +70,7 @@ var _torso_shape := BoxShape3D.new()
 
 
 func _init() -> void:
+	_visual.name = "Visual"
 	add_child(_visual)
 	var skin := StandardMaterial3D.new()
 	skin.albedo_color = SKIN_COLOR
@@ -122,6 +130,42 @@ func dress(value: int, shirt := DEFAULT_SHIRT, trousers := DEFAULT_TROUSERS) -> 
 		look.visible = hat
 	_coat_look.visible = coat
 	_torso_look.visible = not coat
+
+
+## Flinches: squashes the look for a moment. The Hit Zones do not change. Runs on physics frames, so it is smoothed with the walk.
+func react() -> void:
+	if _reaction != null:
+		_reaction.kill()
+	_reaction = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	_reaction.tween_property(_visual, "scale", REACT_SQUASH, REACT_IN)
+	_reaction.tween_property(_visual, "scale", Vector3.ONE, REACT_OUT).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Where a Poop that hit `zone` at world `point` should leave its mark: `{position, normal}` in world space,
+## on the surface of the Zone's shape (the head sphere, or the torso or legs box), pushed out from wherever inside it `point` is.
+func surface_of(zone: Zone, point: Vector3) -> Dictionary:
+	var local := to_local(point)
+	var center := Vector3.ZERO
+	var normal := Vector3.UP
+	var surface := Vector3.ZERO
+	if zone == Zone.HEAD:
+		center = Vector3(0.0, HEAD_CENTER_Y, 0.0)
+		var offset := local - center
+		normal = offset.normalized() if not offset.is_zero_approx() else Vector3.UP
+		surface = center + normal * _head_shape.radius
+	else:
+		var half := (_torso_shape.size if zone == Zone.TORSO else LEGS_SIZE) / 2.0
+		center = Vector3(0.0, TORSO_CENTER_Y if zone == Zone.TORSO else LEGS_CENTER_Y, 0.0)
+		var offset := local - center
+		# Leave through the face the point is closest to, measured in half-sizes.
+		var ratios := Vector3(absf(offset.x) / half.x, absf(offset.y) / half.y, absf(offset.z) / half.z)
+		var axis := ratios.max_axis_index()
+		normal = Vector3.ZERO
+		normal[axis] = signf(offset[axis]) if offset[axis] != 0.0 else 1.0
+		surface = offset.clamp(-half, half)
+		surface[axis] = normal[axis] * half[axis]
+		surface += center
+	return {"position": to_global(surface), "normal": global_basis * normal}
 
 
 ## Frees the Splats on this Human.
