@@ -102,6 +102,8 @@ Live: look and load OK (user screenshot, colours darkened 10% on request); shimm
 Live: OK (user play-test: flight, camera, pause, no shimmer; Wind made stronger 0.4 to 0.8 and a dark-panel Wind readout added on request)
 **S5 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 0 important, minor notes ruled (surviving mutations: cooldown floor, ring tilt on roofs, scan cap; aim offset shrinks permanently on descent, accepted) (d05f4f6..f7b5c28) check: green @f7b5c28
 Live: OK (user play-test: looks and feels good; better Splats wanted later)
+**S6 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 0 important; minor ruled (Humans bunch at cut ends in sparse areas; begin worst frame ~38 ms behind Loading; old relocated connection not dropped on spawner swap) (f965324..4c65821) check: green @4c65821
+Live: n/a (no play-test planned; bake reclassified living_street/traffic_island, sidewalks 1048 to 1023)
 
 ---
 
