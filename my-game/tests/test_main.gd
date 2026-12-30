@@ -80,10 +80,13 @@ func test_pause_action_ignored_while_loading() -> void:
 	var main: Main = add(load("res://main/main.tscn").instantiate())
 	await step(1)
 	ok(main.run != null and not main.run.playing, "still loading")
-	_press_pause()
-	await step(2)
+	var event := InputEventAction.new()
+	event.action = "pause"
+	event.pressed = true
+	main._input(event)
 	ok(not tree.paused, "Esc does nothing while loading")
 	await _wait_playing(main)
+	ok(main.run.playing, "run playing within 600 frames")
 
 
 func test_losing_focus_pauses() -> void:

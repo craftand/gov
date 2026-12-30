@@ -51,6 +51,7 @@ func start_with(map: MapData) -> void:
 		remove_child(run)
 		run.queue_free()
 		run = null
+	set_paused(false)
 	_pause_on_start = false
 	var problem := load_problem(map)
 	_loading.text = _loading_text if problem.is_empty() else problem

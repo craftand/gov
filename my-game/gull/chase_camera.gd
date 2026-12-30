@@ -13,6 +13,7 @@ var target: Node3D:
 	set(value):
 		target = value
 		_follow(1.0)
+		reset_physics_interpolation()
 
 
 func _physics_process(delta: float) -> void:
