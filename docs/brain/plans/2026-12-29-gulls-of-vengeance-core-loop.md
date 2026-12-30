@@ -97,7 +97,9 @@ Under `my-game/`:
 **S1 Reviewed:** AUDIT_PASSED after 1 fix wave (8a235bc..08cc418) check: green @08cc418
 **S2 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 other ruled (94047d2..f897261) check: green @f897261
 **S3 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 other ruled (b7b7e92..bc7ab80) check: green @bc7ab80
-Live: PENDING (user play-test via `mise run play`: look, no z-fighting shimmer at altitude, load time)
+Live: look and load OK (user screenshot, colours darkened 10% on request); shimmer unconfirmed, carried to S4 play-test
+**S4 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 important (vacuous test) fixed; camera collision deferred (0c894c7..383d217) check: green @383d217
+Live: PENDING (user play-test via `mise run play`: steering, chase camera jitter at high refresh, Wind drift, Esc/alt-tab pause and mouse capture, shimmer at altitude)
 
 ---
 
