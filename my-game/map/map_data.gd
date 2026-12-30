@@ -8,6 +8,8 @@ const KEYS: Array[String] = [
 	"version", "name", "attribution", "origin", "bounds", "terrain",
 	"buildings", "roads", "water", "parks", "sidewalks", "crossings",
 ]
+## The keys that hold lists; a subset of KEYS.
+const LIST_KEYS: Array[String] = ["buildings", "roads", "water", "parks", "sidewalks", "crossings"]
 
 var name: String
 var attribution: String
@@ -28,6 +30,11 @@ static func problems(data: Dictionary) -> PackedStringArray:
 			out.append("missing key: %s" % key)
 	if data.has("version") and data.version != VERSION:
 		out.append("unsupported version: %s" % str(data.version))
+	if data.has("bounds") and not _is_bounds(data.bounds):
+		out.append("bounds must be 4 numbers")
+	for key in LIST_KEYS:
+		if data.has(key) and not data[key] is Array:
+			out.append("%s must be a list" % key)
 	if data.get("buildings") is Array:
 		for b in data.buildings:
 			if not (b is Dictionary and b.has("id") and b.has("height") and b.has("footprint")):
@@ -37,6 +44,11 @@ static func problems(data: Dictionary) -> PackedStringArray:
 				out.append("building %s: ring under 3 points" % str(b.id))
 			if not (b.height is float or b.height is int) or b.height <= 0.0:
 				out.append("building %s: height must be above 0" % str(b.id))
+	for key in ["parks", "water"]:
+		if data.get(key) is Array:
+			for ring in data[key]:
+				if not ring is Array or ring.size() < 3:
+					out.append("%s: ring under 3 points" % key)
 	return out
 
 
@@ -71,6 +83,15 @@ static func load_file(path: String) -> MapData:
 		push_error("MapData: %s is invalid: %s" % [path, "; ".join(found)])
 		return null
 	return from_dict(data)
+
+
+static func _is_bounds(value: Variant) -> bool:
+	if not value is Array or value.size() != 4:
+		return false
+	for n in value:
+		if not (n is float or n is int):
+			return false
+	return true
 
 
 static func _points(list: Array) -> PackedVector2Array:

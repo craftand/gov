@@ -25,67 +25,9 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 	var nw := project(area.north, area.west, origin)
 	var se := project(area.south, area.east, origin)
 	var bounds := Rect2(nw, Vector2(snappedf(se.x - nw.x, 0.01), snappedf(se.y - nw.y, 0.01)))
-
-	var buildings: Array = []
-	for e in overpass.elements:
-		if not e.get("tags", {}).has("building"):
-			continue
-		var rings: Array[PackedVector2Array] = []
-		if e.type == "way":
-			rings.append(_open_ring(_geometry_points(e, origin)))
-		elif e.type == "relation":
-			var outers: Array[PackedVector2Array] = []
-			for m in e.get("members", []):
-				if m.type == "way" and m.role == "outer":
-					outers.append(_geometry_points(m, origin))
-			for ring in stitch(outers, true):
-				if ring.size() > 1 and ring[0] == ring[ring.size() - 1]:
-					rings.append(_open_ring(ring))
-		for ring in rings:
-			if ring.size() < 3 or not bounds.has_point(_centre(ring)):
-				continue
-			buildings.append({"id": int(e.id), "height": _height(e, ring), "footprint": _to_json(ring)})
-
-	var roads: Array = []
-	var sidewalks: Array = []
-	var crossings: Array = []
-	var parks: Array = []
 	var box := PackedVector2Array([
 		bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
-	for e in overpass.elements:
-		var tags: Dictionary = e.get("tags", {})
-		if e.type == "node" and tags.get("highway") == "crossing":
-			var p := project(e.lat, e.lon, origin)
-			if bounds.has_point(p):
-				crossings.append([p.x, p.y])
-		elif e.type == "way" and tags.has("highway") and tags.get("indoor") != "yes":
-			var kind := _road_kind(tags.highway)
-			if kind.is_empty():
-				continue
-			var line := _geometry_points(e, origin)
-			for piece in _clip_line(line, box):
-				roads.append({"kind": kind, "width": _road_width(kind), "points": _to_json(piece)})
-				if kind in SIDEWALK_KINDS and tags.get("footway") != "crossing":
-					sidewalks.append(_to_json(piece))
-		elif _is_park(tags):
-			var rings: Array[PackedVector2Array] = []
-			if e.type == "way":
-				rings.append(_open_ring(_geometry_points(e, origin)))
-			elif e.type == "relation":
-				var outers: Array[PackedVector2Array] = []
-				for m in e.get("members", []):
-					if m.type == "way" and m.role == "outer":
-						outers.append(_geometry_points(m, origin))
-				for ring in stitch(outers, true):
-					if ring.size() > 1 and ring[0] == ring[ring.size() - 1]:
-						rings.append(_open_ring(ring))
-			for ring in rings:
-				if ring.size() < 3:
-					continue
-				for piece in Geometry2D.intersect_polygons(ring, box):
-					if not Geometry2D.is_polygon_clockwise(piece):
-						parks.append(_to_json(_snap(piece)))
-
+	var roads := _roads(overpass, origin, box)
 	return {
 		"version": MapData.VERSION,
 		"name": area.name,
@@ -93,13 +35,27 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 		"origin": {"lat": origin.lat, "lon": origin.lon},
 		"bounds": [bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y],
 		"terrain": null,
-		"buildings": buildings,
-		"roads": roads,
+		"buildings": _buildings(overpass, origin, bounds),
+		"roads": roads.roads,
 		"water": [],
-		"parks": parks,
-		"sidewalks": sidewalks,
-		"crossings": crossings,
+		"parks": _parks(overpass, origin, box),
+		"sidewalks": roads.sidewalks,
+		"crossings": _crossings(overpass, origin, bounds),
 	}
+
+
+## Why a source cannot be baked, or "" when it can. An unreadable source arrives as no elements.
+static func source_problem(overpass: Dictionary) -> String:
+	if not overpass.get("elements") is Array or overpass.elements.is_empty():
+		return "Overpass response has no elements"
+	return ""
+
+
+## Why a baked map must not replace the committed one, or "" when it can.
+static func result_problem(map: Dictionary) -> String:
+	if map.buildings.is_empty() or map.roads.is_empty():
+		return "baked map has %d buildings and %d roads" % [map.buildings.size(), map.roads.size()]
+	return ""
 
 
 ## Reads a gzipped Overpass JSON response (`out geom;`).
@@ -116,6 +72,78 @@ static func read_overpass(path: String) -> Dictionary:
 ## Compact JSON plus a newline: the committed MapData file format.
 static func to_text(map: Dictionary) -> String:
 	return JSON.stringify(map) + "\n"
+
+
+static func _buildings(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> Array:
+	var out: Array = []
+	for e in overpass.elements:
+		if not e.get("tags", {}).has("building"):
+			continue
+		for ring in _outer_rings(e, origin):
+			if ring.size() < 3 or not bounds.has_point(_centre(ring)):
+				continue
+			out.append({"id": int(e.id), "height": _height(e, ring), "footprint": _to_json(ring)})
+	return out
+
+
+## {roads, sidewalks}: highways clipped to the box; the walkable kinds are copied to sidewalks.
+static func _roads(overpass: Dictionary, origin: Dictionary, box: PackedVector2Array) -> Dictionary:
+	var roads: Array = []
+	var sidewalks: Array = []
+	for e in overpass.elements:
+		var tags: Dictionary = e.get("tags", {})
+		if e.type != "way" or not tags.has("highway") or tags.get("indoor") == "yes":
+			continue
+		var kind := _road_kind(tags.highway)
+		if kind.is_empty():
+			continue
+		for piece in _clip_line(_geometry_points(e, origin), box):
+			roads.append({"kind": kind, "width": _road_width(kind), "points": _to_json(piece)})
+			if kind in SIDEWALK_KINDS and tags.get("footway") != "crossing":
+				sidewalks.append(_to_json(piece))
+	return {"roads": roads, "sidewalks": sidewalks}
+
+
+static func _crossings(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> Array:
+	var out: Array = []
+	for e in overpass.elements:
+		if e.type == "node" and e.get("tags", {}).get("highway") == "crossing":
+			var p := project(e.lat, e.lon, origin)
+			if bounds.has_point(p):
+				out.append([p.x, p.y])
+	return out
+
+
+static func _parks(overpass: Dictionary, origin: Dictionary, box: PackedVector2Array) -> Array:
+	var out: Array = []
+	for e in overpass.elements:
+		var tags: Dictionary = e.get("tags", {})
+		var is_road: bool = e.type == "way" and tags.has("highway") and tags.get("indoor") != "yes"
+		if is_road or not _is_park(tags):
+			continue
+		for ring in _outer_rings(e, origin):
+			if ring.size() < 3:
+				continue
+			for piece in Geometry2D.intersect_polygons(ring, box):
+				if not Geometry2D.is_polygon_clockwise(piece):
+					out.append(_to_json(_snap(piece)))
+	return out
+
+
+## Open rings of a way, or of a relation's outer members stitched together; inner rings are ignored.
+static func _outer_rings(element: Dictionary, origin: Dictionary) -> Array[PackedVector2Array]:
+	var rings: Array[PackedVector2Array] = []
+	if element.type == "way":
+		rings.append(_open_ring(_geometry_points(element, origin)))
+	elif element.type == "relation":
+		var outers: Array[PackedVector2Array] = []
+		for m in element.get("members", []):
+			if m.type == "way" and m.role == "outer":
+				outers.append(_geometry_points(m, origin))
+		for ring in stitch(outers, true):
+			if ring.size() > 1 and ring[0] == ring[ring.size() - 1]:
+				rings.append(_open_ring(ring))
+	return rings
 
 
 static func _road_kind(highway: String) -> String:

@@ -4,20 +4,21 @@ const ORIGIN := {"lat": 45.2737, "lon": -66.0582}
 const M_PER_LAT := 110540.0
 const CREDIT := "Map data © OpenStreetMap contributors, available under the ODbL — openstreetmap.org/copyright"
 
+
 func _area() -> Dictionary:
 	var a := _latlon(500.0, 500.0)
 	var b := _latlon(-500.0, -500.0)
 	return {"name": "test", "origin": ORIGIN, "south": b[0], "west": b[1], "north": a[0], "east": a[1]}
 
 
-# Metre offsets (east, north) from the origin to [lat, lon]. An Array keeps float64;
-# a Vector2 is float32 and loses about 0.4 m at these coordinates.
+## Metre offsets (east, north) from the origin to [lat, lon]. An Array keeps float64;
+## a Vector2 is float32 and loses about 0.4 m at these coordinates.
 func _latlon(east: float, north: float) -> Array:
 	var m_per_lon := 111320.0 * cos(deg_to_rad(ORIGIN.lat))
 	return [ORIGIN.lat + north / M_PER_LAT, ORIGIN.lon + east / m_per_lon]
 
 
-# Overpass `out geom` geometry: [{lat, lon}, ...] for (east, north) offsets.
+## Overpass `out geom` geometry: [{lat, lon}, ...] for (east, north) offsets.
 func _geometry(offsets: Array) -> Array:
 	var out := []
 	for o in offsets:
@@ -115,6 +116,64 @@ func test_problems() -> void:
 	var no_roads := data.duplicate(true)
 	no_roads.erase("roads")
 	eq(MapData.problems(no_roads).size(), 1, "missing roads")
+
+
+func test_problems_reports_bad_parks_and_water() -> void:
+	var data := _baked([_building_way(500, _square(0, 0, 10), {"building": "yes"})])
+	var park := data.duplicate(true)
+	park.parks = [[[0, 0], [1, 1]]]
+	eq(MapData.problems(park).size(), 1, "park ring under 3 points")
+	var lake := data.duplicate(true)
+	lake.water = [[[0, 0]]]
+	eq(MapData.problems(lake).size(), 1, "water ring under 3 points")
+	var fine := data.duplicate(true)
+	fine.parks = [[[0, 0], [1, 0], [1, 1]]]
+	fine.water = [[[0, 0], [1, 0], [1, 1]]]
+	eq(MapData.problems(fine), PackedStringArray(), "3-point rings are valid")
+
+
+func test_problems_reports_wrong_types() -> void:
+	var data := _baked([_building_way(500, _square(0, 0, 10), {"building": "yes"})])
+	var short_bounds := data.duplicate(true)
+	short_bounds.bounds = [0, 0, 1]
+	eq(MapData.problems(short_bounds).size(), 1, "bounds with 3 numbers")
+	var text_bounds := data.duplicate(true)
+	text_bounds.bounds = [0, 0, 1, "x"]
+	eq(MapData.problems(text_bounds).size(), 1, "bounds with a string")
+	for key in ["buildings", "roads", "water", "parks", "sidewalks", "crossings"]:
+		var bad := data.duplicate(true)
+		bad[key] = "x"
+		eq(MapData.problems(bad).size(), 1, "%s is not a list" % key)
+	var no_list := data.duplicate(true)
+	no_list.roads = null
+	eq(MapData.problems(no_list).size(), 1, "roads is null")
+
+
+func test_unusable_source_and_result_are_reported() -> void:
+	ok(OsmBake.source_problem({"elements": []}) != "", "no elements")
+	ok(OsmBake.source_problem({}) != "", "no elements key")
+	eq(OsmBake.source_problem({"elements": [{"type": "node"}]}), "", "one element is enough")
+	var empty := _baked([])
+	ok(OsmBake.result_problem(empty) != "", "empty bake")
+	var data := _baked([_building_way(500, _square(0, 0, 10), {"building": "yes"}), _way(1, [[-100, 0], [100, 0]], {"highway": "primary"})])
+	eq(OsmBake.result_problem(data), "", "buildings and roads present")
+
+
+func test_loads_committed_map() -> void:
+	var map := MapData.load_file("res://maps/saint_john_uptown.json")
+	ok(map != null, "loads")
+	if map == null:
+		return
+	eq(map.buildings.size(), 4630, "buildings")
+	eq(map.roads.size(), 3335, "roads")
+	eq(map.sidewalks.size(), 1048, "sidewalks")
+	eq(map.parks.size(), 433, "parks")
+	eq(map.crossings.size(), 277, "crossings")
+	near(map.bounds.position, Vector2(-2099.46, -1249.1), 0.01, "bounds origin")
+	near(map.bounds.size, Vector2(3916.91, 3316.2), 0.01, "bounds size")
+	eq(map.buildings[0].id, 34970056, "first building id")
+	near(map.buildings[0].footprint[0], Vector2(-514.81, -298.69), 0.01, "x is east, z is south")
+	near(map.crossings[0], Vector2(-243.92, -466.79), 0.01, "first crossing")
 
 
 func _way(id: int, offsets: Array, tags: Dictionary) -> Dictionary:
