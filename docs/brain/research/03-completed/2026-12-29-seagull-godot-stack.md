@@ -2,10 +2,10 @@
 
 ## Metadata
 - **Date:** 2026-12-29
-- **Status:** Active
+- **Status:** Completed
 - **Verdict:** Adopt
-- **Spec:** pending
-- **Decisions:** none
+- **Spec:** [[specs/2026-12-29-gulls-of-vengeance-core-loop]]
+- **Decisions:** ADR-0001, ADR-0002, ADR-0003
 - **Tiers:** none
 
 ---
