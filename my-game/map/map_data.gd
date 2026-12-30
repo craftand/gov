@@ -4,6 +4,8 @@ extends RefCounted
 ## x is east, z is south; a Vector2 holds (x, z).
 
 const VERSION := 1
+## Every number in a baked Map is rounded to this many metres.
+const PRECISION := 0.01
 const KEYS: Array[String] = [
 	"version", "name", "attribution", "origin", "bounds", "terrain",
 	"buildings", "roads", "water", "parks", "sidewalks", "crossings",

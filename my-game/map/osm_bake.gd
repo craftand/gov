@@ -22,11 +22,8 @@ const SIDEWALK_KINDS: Array[String] = ["footway", "path", "pedestrian", "living_
 
 static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 	var origin: Dictionary = area.origin
-	var nw := project(area.north, area.west, origin)
-	var se := project(area.south, area.east, origin)
-	var bounds := Rect2(nw, Vector2(snappedf(se.x - nw.x, 0.01), snappedf(se.y - nw.y, 0.01)))
-	var box := PackedVector2Array([
-		bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
+	var bounds := _bounds(area)
+	var box := _box(bounds)
 	var roads := _roads(overpass, origin, box)
 	return {
 		"version": MapData.VERSION,
@@ -37,7 +34,7 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 		"terrain": null,
 		"buildings": _buildings(overpass, origin, bounds),
 		"roads": roads.roads,
-		"water": _water(overpass, origin, bounds),
+		"water": _water(overpass, origin, bounds, box),
 		"parks": _parks(overpass, origin, box),
 		"sidewalks": roads.sidewalks,
 		"crossings": _crossings(overpass, origin, bounds),
@@ -56,6 +53,14 @@ static func result_problem(map: Dictionary) -> String:
 	if map.buildings.is_empty() or map.roads.is_empty():
 		return "baked map has %d buildings and %d roads" % [map.buildings.size(), map.roads.size()]
 	return ""
+
+
+## Why the sea cannot be built from the coastlines, or "" when it can. A coastline that ends inside
+## the area would otherwise be dropped silently and flood the Map.
+static func coast_problem(overpass: Dictionary, area: Dictionary) -> String:
+	var bounds := _bounds(area)
+	var found := OsmWater.problems(stitch(_coastlines(overpass, area.origin), false), bounds, _box(bounds))
+	return "; ".join(found)
 
 
 ## Reads a gzipped Overpass JSON response (`out geom;`).
@@ -105,14 +110,10 @@ static func _roads(overpass: Dictionary, origin: Dictionary, box: PackedVector2A
 
 
 ## Sea from natural=coastline ways (direction kept), plus natural=water ways and relations.
-static func _water(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> Array:
-	var coast: Array[PackedVector2Array] = []
+static func _water(overpass: Dictionary, origin: Dictionary, bounds: Rect2, box: PackedVector2Array) -> Array:
 	var areas: Array[PackedVector2Array] = []
 	for e in overpass.elements:
-		var tags: Dictionary = e.get("tags", {})
-		if e.type == "way" and tags.get("natural") == "coastline":
-			coast.append(_geometry_points(e, origin))
-		elif tags.get("natural") == "water":
+		if e.get("tags", {}).get("natural") == "water":
 			if e.type == "way":
 				var pts := _geometry_points(e, origin)
 				if pts.size() > 3 and pts[0] == pts[pts.size() - 1]:
@@ -120,9 +121,29 @@ static func _water(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> A
 			else:
 				areas.append_array(_outer_rings(e, origin))
 	var out: Array = []
-	for ring in OsmWater.polygons(stitch(coast, false), areas, bounds):
+	for ring in OsmWater.polygons(stitch(_coastlines(overpass, origin), false), areas, bounds, box):
 		out.append(_to_json(ring))
 	return out
+
+
+static func _coastlines(overpass: Dictionary, origin: Dictionary) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for e in overpass.elements:
+		if e.type == "way" and e.get("tags", {}).get("natural") == "coastline":
+			out.append(_geometry_points(e, origin))
+	return out
+
+
+static func _bounds(area: Dictionary) -> Rect2:
+	var nw := project(area.north, area.west, area.origin)
+	var se := project(area.south, area.east, area.origin)
+	return Rect2(nw, Vector2(snappedf(se.x - nw.x, MapData.PRECISION), snappedf(se.y - nw.y, MapData.PRECISION)))
+
+
+## The four corners of the bounds, clockwise from the top-left (z grows south).
+static func _box(bounds: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([
+		bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
 
 
 static func _crossings(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> Array:
@@ -131,7 +152,7 @@ static func _crossings(overpass: Dictionary, origin: Dictionary, bounds: Rect2) 
 		if e.type == "node" and e.get("tags", {}).get("highway") == "crossing":
 			var p := project(e.lat, e.lon, origin)
 			if bounds.has_point(p):
-				out.append([p.x, p.y])
+				out.append(_numbers([p.x, p.y]))
 	return out
 
 
@@ -147,7 +168,7 @@ static func _parks(overpass: Dictionary, origin: Dictionary, box: PackedVector2A
 				continue
 			for piece in Geometry2D.intersect_polygons(ring, box):
 				if not Geometry2D.is_polygon_clockwise(piece):
-					out.append(_to_json(_snap(piece)))
+					out.append(_to_json(piece))
 	return out
 
 
@@ -181,10 +202,11 @@ static func _is_park(tags: Dictionary) -> bool:
 	return tags.get("leisure") == "park" or tags.get("landuse") == "grass" or tags.get("natural") == "wood"
 
 
-static func _snap(points: PackedVector2Array) -> PackedVector2Array:
+## The points rounded to MapData.PRECISION.
+static func snap(points: PackedVector2Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for p in points:
-		out.append(Vector2(snappedf(p.x, 0.01), snappedf(p.y, 0.01)))
+		out.append(Vector2(snappedf(p.x, MapData.PRECISION), snappedf(p.y, MapData.PRECISION)))
 	return out
 
 
@@ -194,7 +216,7 @@ static func _clip_line(line: PackedVector2Array, box: PackedVector2Array) -> Arr
 		return out
 	for piece in Geometry2D.intersect_polyline_with_polygon(line, box):
 		if piece.size() >= 2:
-			out.append(_snap(piece))
+			out.append(snap(piece))
 	return out
 
 
@@ -202,7 +224,7 @@ static func _clip_line(line: PackedVector2Array, box: PackedVector2Array) -> Arr
 static func project(lat: float, lon: float, origin: Dictionary) -> Vector2:
 	var x: float = (lon - origin.lon) * M_PER_LON_AT_EQUATOR * cos(deg_to_rad(origin.lat))
 	var z: float = -(lat - origin.lat) * M_PER_LAT
-	return Vector2(snappedf(x, 0.01), snappedf(z, 0.01))
+	return Vector2(snappedf(x, MapData.PRECISION), snappedf(z, MapData.PRECISION))
 
 
 ## Joins lines that share end points into chains or closed rings (first == last).
@@ -267,14 +289,14 @@ static func _open_ring(points: PackedVector2Array) -> PackedVector2Array:
 static func _numbers(values: Array) -> Array:
 	var out := []
 	for v in values:
-		out.append(snappedf(v, 0.01))
+		out.append(snappedf(v, MapData.PRECISION))
 	return out
 
 
 static func _to_json(points: PackedVector2Array) -> Array:
 	var out := []
 	for p in points:
-		out.append([snappedf(p.x, 0.01), snappedf(p.y, 0.01)])
+		out.append(_numbers([p.x, p.y])) # rounded in float64: a Vector2 would bring the float32 noise back
 	return out
 
 

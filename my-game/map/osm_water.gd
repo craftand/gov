@@ -3,23 +3,41 @@ extends RefCounted
 ## Bake step: water polygons from OSM coastlines (sea on the right of the line) and water areas.
 
 const EDGE_TOLERANCE := 0.1
+## Distance below which a corner counts as already reached on the perimeter walk.
+const CORNER_EPSILON := MapData.PRECISION
 
 
-## Water polygons clipped to bounds. `coast` are stitched coastline chains in OSM direction;
-## `areas` are closed water rings (open form or first == last).
-static func polygons(coast: Array[PackedVector2Array], areas: Array[PackedVector2Array], bounds: Rect2) -> Array[PackedVector2Array]:
-	var box := PackedVector2Array([
-		bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
+## Water polygons clipped to bounds (`box` is its four corners). `coast` are stitched coastline
+## chains in OSM direction; `areas` are open water rings. An area already in the output is kept once.
+static func polygons(coast: Array[PackedVector2Array], areas: Array[PackedVector2Array], bounds: Rect2, box: PackedVector2Array) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = _sea(coast, bounds, box)
-	for area in areas:
-		var ring := PackedVector2Array(area)
-		if ring.size() > 1 and ring[0] == ring[ring.size() - 1]:
-			ring.remove_at(ring.size() - 1)
+	for ring in areas:
 		if ring.size() < 3:
 			continue
 		for piece in Geometry2D.intersect_polygons(ring, box):
-			if not Geometry2D.is_polygon_clockwise(piece) and piece.size() >= 3:
-				out.append(_snap(piece))
+			if Geometry2D.is_polygon_clockwise(piece) or piece.size() < 3:
+				continue
+			var rounded := OsmBake.snap(piece)
+			if not out.has(rounded):
+				out.append(rounded)
+	return out
+
+
+## One line per coastline the sea cannot be built from: an open chain with an end inside the bounds
+## (a missing way) or a closed one (an island) that touches them. Empty when the sea can be built.
+static func problems(coast: Array[PackedVector2Array], bounds: Rect2, box: PackedVector2Array) -> PackedStringArray:
+	var out := PackedStringArray()
+	for chain in coast:
+		if chain.size() < 2:
+			continue
+		var closed := chain[0] == chain[chain.size() - 1]
+		for piece in Geometry2D.intersect_polyline_with_polygon(chain, box):
+			if closed:
+				out.append("closed coastline inside the bounds near %s is not handled" % str(piece[0]))
+				break
+			for end in [piece[0], piece[piece.size() - 1]]:
+				if not _on_edge(end, bounds):
+					out.append("coastline ends inside the bounds at %s: a way is missing" % str(end))
 	return out
 
 
@@ -30,7 +48,7 @@ static func _sea(coast: Array[PackedVector2Array], bounds: Rect2, box: PackedVec
 			continue # closed coastlines (islands) are not handled
 		for piece in Geometry2D.intersect_polyline_with_polygon(chain, box):
 			if piece.size() >= 2 and _on_edge(piece[0], bounds) and _on_edge(piece[piece.size() - 1], bounds):
-				pieces.append(_snap(piece))
+				pieces.append(OsmBake.snap(piece))
 	var corners := [bounds.size.x, bounds.size.x + bounds.size.y, 2.0 * bounds.size.x + bounds.size.y]
 	var length := 2.0 * (bounds.size.x + bounds.size.y)
 	var out: Array[PackedVector2Array] = []
@@ -49,10 +67,10 @@ static func _sea(coast: Array[PackedVector2Array], bounds: Rect2, box: PackedVec
 			var passed := []
 			for k in 3:
 				var d := fposmod(corners[k] - at, length)
-				if d > 0.01 and d < best:
+				if d > CORNER_EPSILON and d < best:
 					passed.append([d, box[k + 1]])
 			var d0 := fposmod(length - at, length) # the top-left corner
-			if d0 > 0.01 and d0 < best:
+			if d0 > CORNER_EPSILON and d0 < best:
 				passed.append([d0, box[0]])
 			passed.sort_custom(func(a, b): return a[0] < b[0])
 			for c in passed:
@@ -85,9 +103,3 @@ static func _perimeter(p: Vector2, r: Rect2) -> float:
 		return r.size.x + r.size.y + clampf(r.end.x - p.x, 0.0, r.size.x)
 	return 2.0 * r.size.x + r.size.y + clampf(r.end.y - p.y, 0.0, r.size.y)
 
-
-static func _snap(points: PackedVector2Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for p in points:
-		out.append(Vector2(snappedf(p.x, 0.01), snappedf(p.y, 0.01)))
-	return out

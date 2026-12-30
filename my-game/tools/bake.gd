@@ -11,11 +11,15 @@ func _init() -> void:
 	if not reason.is_empty():
 		_fail(["cannot bake %s: %s" % [SOURCE, reason]])
 		return
-	var map := OsmBake.bake(source, OsmBake.UPTOWN)
-	reason = OsmBake.result_problem(map)
-	var found := MapData.problems(map)
+	var found := PackedStringArray()
+	reason = OsmBake.coast_problem(source, OsmBake.UPTOWN)
 	if not reason.is_empty():
 		found.append(reason)
+	var map := OsmBake.bake(source, OsmBake.UPTOWN)
+	reason = OsmBake.result_problem(map)
+	if not reason.is_empty():
+		found.append(reason)
+	found.append_array(MapData.problems(map))
 	if not found.is_empty():
 		_fail(found)
 		return

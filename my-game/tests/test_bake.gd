@@ -262,12 +262,16 @@ func _coast(id: int, offsets: Array) -> Dictionary:
 ## True when map point (x east, z south) is inside any baked water polygon.
 func _wet(data: Dictionary, x: float, z: float) -> bool:
 	for ring in data.water:
-		var pts := PackedVector2Array()
-		for p in ring:
-			pts.append(Vector2(p[0], p[1]))
-		if Geometry2D.is_point_in_polygon(Vector2(x, z), pts):
+		if Geometry2D.is_point_in_polygon(Vector2(x, z), _ring_points(ring)):
 			return true
 	return false
+
+
+func _ring_points(ring: Array) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for p in ring:
+		pts.append(Vector2(p[0], p[1]))
+	return pts
 
 
 func test_coastline_makes_sea_on_its_right() -> void:
@@ -335,7 +339,41 @@ func test_uptown_water() -> void:
 			wet_buildings += 1
 	eq(wet_buildings, 0, "no building in water")
 	for ring in map.water:
-		var pts := PackedVector2Array()
-		for p in ring:
-			pts.append(Vector2(p[0], p[1]))
-		ok(not Geometry2D.triangulate_polygon(pts).is_empty(), "water polygon triangulates")
+		ok(not Geometry2D.triangulate_polygon(_ring_points(ring)).is_empty(), "water polygon triangulates")
+	eq(OsmBake.coast_problem(source, OsmBake.UPTOWN), "", "every coastline reaches the bounds edge")
+
+
+func test_water_is_clipped_to_bounds() -> void:
+	var data := _baked([_building_way(1, _square(480, 0, 100), {"natural": "water"})])
+	eq(data.water.size(), 1, "one polygon")
+	var xs := []
+	for p in data.water[0]:
+		xs.append(p[0])
+	ok(xs.max() <= 500.01, "clipped to bounds, max x %s" % str(xs.max()))
+	ok(xs.min() >= 429.99, "inside part kept, min x %s" % str(xs.min()))
+
+
+func test_duplicate_water_area_is_baked_once() -> void:
+	var ring := _closed(_square(0, 0, 100))
+	var data := _baked([
+		_building_way(1, _square(0, 0, 100), {"natural": "water"}),
+		{"type": "relation", "id": 9, "tags": {"natural": "water"}, "members": [
+			{"type": "way", "role": "outer", "geometry": _geometry(ring)}]},
+		_building_way(3, _square(200, 0, 100), {"natural": "water"})])
+	eq(data.water.size(), 2, "the repeated lake once, plus the other lake")
+
+
+func test_coast_problem_flags_a_coastline_that_ends_inside() -> void:
+	var area := _area()
+	var through := {"elements": [_coast(1, [[-600, 0], [600, 0]])]}
+	eq(OsmBake.coast_problem(through, area), "", "crosses the whole area")
+	var split := {"elements": [_coast(1, [[-600, 0], [0, 0]]), _coast(2, [[0, 0], [600, 0]])]}
+	eq(OsmBake.coast_problem(split, area), "", "joined pieces cross the area")
+	var outside := {"elements": [_coast(1, [[-900, 700], [-800, 700]])]}
+	eq(OsmBake.coast_problem(outside, area), "", "a coastline outside the area is irrelevant")
+	var dangling := {"elements": [_coast(1, [[-600, 0], [0, 0]])]}
+	ok(OsmBake.coast_problem(dangling, area) != "", "ends inside the area")
+	var gap := {"elements": [_coast(1, [[-600, 0], [-10, 0]]), _coast(2, [[10, 0], [600, 0]])]}
+	ok(OsmBake.coast_problem(gap, area) != "", "a missing way leaves two open ends")
+	var island := {"elements": [{"type": "way", "id": 3, "geometry": _geometry(_closed(_square(0, 0, 100))), "tags": {"natural": "coastline"}}]}
+	ok(OsmBake.coast_problem(island, area) != "", "closed coastline inside the area is not handled")
