@@ -1,0 +1,17 @@
+[tools]
+godot = "4.8-stable"
+
+[tasks.test]
+description = "Run all headless tests; add a word to filter by file name"
+run = [
+  "godot --headless --path my-game --import",
+  "godot --headless --fixed-fps 60 --path my-game --script res://tests/run_tests.gd --",
+]
+
+[tasks.play]
+description = "Play the game"
+run = ["godot --headless --path my-game --import", "godot --path my-game"]
+
+[tasks.edit]
+description = "Open the project in the Godot editor"
+run = "godot --editor --path my-game"
