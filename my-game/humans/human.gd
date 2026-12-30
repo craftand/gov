@@ -124,6 +124,14 @@ func dress(value: int, shirt := DEFAULT_SHIRT, trousers := DEFAULT_TROUSERS) -> 
 	_torso_look.visible = not coat
 
 
+## Frees the Splats on this Human.
+func clear_splats() -> void:
+	for child in get_children():
+		if child is Splat:
+			remove_child(child)
+			child.queue_free()
+
+
 ## The Human a Poop ray result touched, or null.
 static func from_hit(hit: Dictionary) -> Human:
 	var zone := _zone_area(hit)

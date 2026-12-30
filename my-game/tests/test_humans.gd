@@ -6,6 +6,9 @@ const DROP_HEIGHT := 10.0
 const DROP_FRAMES := 90
 ## Long enough for a Poop to fall from the Gull's highest point.
 const FALL_FRAMES := 150
+## Long enough for a Poop to time out in the air.
+const EXPIRE_FRAMES := 660
+const POPUP_TOLERANCE := 0.1
 ## Where the Hit Zone tests stand a Human: off the sidewalks and away from the building.
 const ZONE_SPOT := Vector3(0, 0, 60)
 const WALK_SECONDS := 60
@@ -412,7 +415,93 @@ func test_relocated_is_silent_when_nothing_is_in_reach() -> void:
 	eq(count[0], 0, "still none, the only sidewalk is outside the 60-180 m ring")
 
 
-func test_a_poop_on_a_human_leaves_no_splat() -> void:
+func test_hit_scores_on_screen() -> void:
 	var hit := await _drop_on(0.0, Human.Protection.NONE)
-	ok(Human.from_hit(hit) != null, "hit the Human")
-	eq(tree.get_nodes_in_group(Splat.GROUP).size(), 0, "no Splat on a Hit Zone")
+	var run: Run = added[0]
+	var human := Human.from_hit(hit)
+	eq(run.scorekeeper.score, 100, "head Hit scored")
+	var popups := tree.get_nodes_in_group(ScorePopup.GROUP)
+	eq(popups.size(), 1, "one popup")
+	if popups.size() == 1:
+		eq((popups[0] as ScorePopup).text, "+100", "popup text")
+		var color := (popups[0] as ScorePopup).modulate
+		eq(Color(color.r, color.g, color.b), ScorePopup.HEAD_COLOR, "head popup is gold")
+	eq((run.get_node("Hud/%Score") as Label).text, "100", "Score label")
+	var splats := tree.get_nodes_in_group(Splat.GROUP)
+	eq(splats.size(), 1, "one Splat")
+	ok(splats.size() == 1 and human.is_ancestor_of(splats[0]), "the Splat is on the Human")
+
+
+func test_protection_reaches_the_score() -> void:
+	await _drop_on(0.0, Human.Protection.HAT)
+	var run: Run = added[0]
+	eq(run.scorekeeper.score, Scoring.HATTED_HEAD_POINTS, "a hatted head is worth little")
+
+
+func test_ground_poop_is_a_miss() -> void:
+	await _drop_on(0.0, Human.Protection.NONE)
+	var run: Run = added[0]
+	run.spawn_poop(Vector3(-40, DROP_HEIGHT, 0), Vector3.ZERO)
+	await step(DROP_FRAMES)
+	eq(run.scorekeeper.combo, 1, "one miss keeps the Combo")
+	run.spawn_poop(Vector3(-45, DROP_HEIGHT, 0), Vector3.ZERO)
+	await step(DROP_FRAMES)
+	eq(run.scorekeeper.combo, 0, "two ground Poops end the Combo")
+	eq((run.get_node("Hud/%Combo") as Label).visible, false, "Combo hidden at 0")
+
+
+func test_expired_poop_is_a_miss() -> void:
+	var run := await Fixtures.start_run(self)
+	run.scorekeeper.hit(Human.Zone.HEAD, Human.Protection.NONE)
+	for i in 2:
+		run.spawn_poop(Vector3(0, 30, 0), Vector3(0, 200, 0))
+	await step(EXPIRE_FRAMES)
+	eq(run.scorekeeper.combo, 0, "two expired Poops end the Combo")
+
+
+func test_combo_label_and_popup_colors() -> void:
+	var run := await Fixtures.start_run(self)
+	run.scorekeeper.combo = 4
+	run.get_node("Hud").refresh(run)
+	eq((run.get_node("Hud/%Combo") as Label).text, "Combo 4  x2", "Combo text")
+	eq((run.get_node("Hud/%Combo") as Label).visible, true, "Combo shown")
+	var white := ScorePopup.show_points(run, Vector3.ZERO, 50)
+	eq(white.modulate, ScorePopup.BODY_COLOR, "body popup is white")
+	var gold := ScorePopup.show_points(run, Vector3.ZERO, 100, true)
+	eq(gold.modulate, ScorePopup.HEAD_COLOR, "head popup is gold")
+
+
+func test_popup_rises_fades_and_frees_itself() -> void:
+	var parent: Node3D = add(Node3D.new())
+	var popup := ScorePopup.show_points(parent, Vector3(0, 3, 0), 100)
+	ok(popup.is_in_group(ScorePopup.GROUP), "in the popups group")
+	eq(popup.billboard, BaseMaterial3D.BILLBOARD_ENABLED, "faces the camera")
+	await step(FRAMES_PER_SECOND / 2)
+	near(popup.position.y, 3.0 + 0.5 * 2.0, POPUP_TOLERANCE, "half way up a 2 m rise after half a second")
+	ok(popup.modulate.a < 1.0 and popup.modulate.a > 0.0, "fading, a %s" % popup.modulate.a)
+	await step(FRAMES_PER_SECOND)
+	ok(not is_instance_valid(popup), "freed after its second")
+
+
+func test_splat_follows_its_human_and_clears_on_relocation() -> void:
+	var hit := await _drop_on(0.0, Human.Protection.NONE)
+	var run: Run = added[0]
+	var human := Human.from_hit(hit)
+	var splat: Splat = tree.get_nodes_in_group(Splat.GROUP)[0]
+	var before := splat.global_position
+	human.position += Vector3(5, 0, 0)
+	near(splat.global_position, before + Vector3(5, 0, 0), 0.001, "the Splat moved with the Human")
+	run.humans.relocated.emit(human)
+	await step(2)
+	eq(tree.get_nodes_in_group(Splat.GROUP).size(), 0, "Splat cleared on relocation")
+	ok(not is_instance_valid(splat), "Splat freed")
+
+
+func test_splat_cap_counts_splats_on_humans() -> void:
+	var run := await Fixtures.start_run(self)
+	var human := Fixtures.keep_humans(run, 1)[0]
+	for i in Splat.MAX_SPLATS:
+		Splat.place(human, Vector3(i, 0, 0), Vector3.UP)
+	Splat.place(run, Vector3.ZERO, Vector3.UP)
+	eq(tree.get_nodes_in_group(Splat.GROUP).size(), Splat.MAX_SPLATS, "still capped")
+	eq(human.get_children().filter(func(child: Node) -> bool: return child is Splat).size(), Splat.MAX_SPLATS - 1, "the oldest, on the Human, went")

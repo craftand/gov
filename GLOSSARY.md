@@ -16,7 +16,8 @@
 - **Wind**: a random force that pushes the gull and bends Poop trajectories. Part of **Weather**.
 - **Weather**: random conditions (clear, rain, gusts) that change control and firing.
 - **Run**: one timed score-attack round.
-- **Combo**: a chain of consecutive Hits that multiplies score.
+- **Score**: a Run's points: each Hit earns its Hit Zone's points, cut by Protection, times the Combo multiplier.
+- **Combo**: a chain of consecutive Hits that multiplies score. The multiplier rises by 1 every 3 Hits up to x5; two misses in a row end the chain.
 - **Map**: a playable city area built from a **MapData** file.
 - **MapData**: the versioned, engine-neutral description of a Map in local metres (buildings, roads, water, parks, sidewalks, crossings).
 - **Bake**: the offline step that turns OpenStreetMap data into MapData.

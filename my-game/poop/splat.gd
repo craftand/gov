@@ -1,8 +1,9 @@
 class_name Splat
 extends MeshInstance3D
-## A white mark where a Poop landed. The oldest goes when there are more than `MAX_SPLATS`.
+## A white mark where a Poop landed, on the ground or on a Human. The oldest goes when there are more than `MAX_SPLATS`.
 
 const GROUP := "splats"
+const SERIAL_META := &"serial"
 const MAX_SPLATS := 60
 const RADIUS := 0.6
 const THICKNESS := 0.02
@@ -11,6 +12,8 @@ const LIFT := 0.2
 const COLOR := Color(0.96, 0.96, 0.96)
 
 static var _shared_mesh: CylinderMesh
+## How many Splats have been placed, so the oldest can be told whatever it hangs from.
+static var _placed := 0
 
 
 ## A basis whose up is `normal`; a zero normal (areas report none) gives a flat one.
@@ -23,18 +26,25 @@ static func facing(normal: Vector3) -> Basis:
 	return Basis(Quaternion(Vector3.UP, up))
 
 
-## Places a Splat as the newest child of `parent`, dropping its oldest Splat when there are too many.
+## Places a Splat as the newest child of `parent` (a Human's Splat moves with it), dropping the oldest Splat anywhere when there are too many.
 static func place(parent: Node3D, point: Vector3, normal: Vector3) -> Splat:
 	var splat := Splat.new()
 	splat.mesh = _mesh()
 	splat.add_to_group(GROUP)
-	var basis := facing(normal)
-	splat.transform = Transform3D(basis, point + basis.y * LIFT)
+	_placed += 1
+	splat.set_meta(SERIAL_META, _placed)
 	parent.add_child(splat)
-	var splats := parent.get_children().filter(func(child: Node) -> bool: return child is Splat)
+	var basis := facing(normal)
+	splat.global_transform = Transform3D(basis, point + basis.y * LIFT)
+	splat.reset_physics_interpolation()
+	var splats := parent.get_tree().get_nodes_in_group(GROUP)
 	if splats.size() > MAX_SPLATS:
-		parent.remove_child(splats[0])
-		splats[0].queue_free()
+		var oldest: Node = splats[0]
+		for other in splats:
+			if other.get_meta(SERIAL_META) < oldest.get_meta(SERIAL_META):
+				oldest = other
+		oldest.get_parent().remove_child(oldest)
+		oldest.queue_free()
 	return splat
 
 

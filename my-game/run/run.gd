@@ -15,6 +15,7 @@ var gull: Gull
 var wind: Wind
 var aim: Aim
 var humans: HumanSpawner
+var scorekeeper := Scorekeeper.new()
 ## Longest frame (ms) seen while the Map was being built; printed so load hitching can be judged.
 var max_build_frame_ms := 0.0
 var _building := false
@@ -24,6 +25,7 @@ var _drop_requested := false
 
 @onready var _builder: MapBuilder = $MapBuilder
 @onready var _wind_hud: WindHud = $WindHud
+@onready var _hud: Hud = $Hud
 @onready var _splats: Node3D = $Splats
 
 
@@ -37,12 +39,15 @@ func _ready() -> void:
 	humans = $Humans
 	aim.gull = gull
 	aim.humans = humans
+	humans.relocated.connect(func(human: Human) -> void: human.clear_splats())
 
 
 ## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind and the Reticle error only.
 func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) -> void:
 	map = map_data
 	wind = Wind.new(run_seed)
+	scorekeeper = Scorekeeper.new()
+	_hud.refresh(self)
 	aim.difficulty = difficulty
 	aim.reseed(run_seed)
 	gull.bounds = map_data.bounds
@@ -95,7 +100,15 @@ func spawn_poop(start: Vector3, velocity: Vector3) -> Poop:
 
 
 func _on_poop_landed(hit: Dictionary) -> void:
-	# A Hit Zone is an Area with no surface normal; scoring feedback for it comes with Scoring.
-	if not hit.is_empty() and not hit.collider is Area3D:
-		Splat.place(_splats, hit.position, hit.normal)
+	var human := Human.from_hit(hit)
+	if human != null:
+		var zone := Human.zone_of(hit) as Human.Zone
+		var earned := scorekeeper.hit(zone, human.protection)
+		Splat.place(human, hit.position, hit.normal)
+		ScorePopup.show_points(self, hit.position, earned, zone == Human.Zone.HEAD)
+	else:
+		scorekeeper.miss()
+		if not hit.is_empty():
+			Splat.place(_splats, hit.position, hit.normal)
+	_hud.refresh(self)
 	poop_landed.emit(hit)
