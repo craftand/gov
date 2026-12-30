@@ -33,11 +33,11 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 		"name": area.name,
 		"attribution": CREDIT,
 		"origin": {"lat": origin.lat, "lon": origin.lon},
-		"bounds": [bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y],
+		"bounds": _numbers([bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y]),
 		"terrain": null,
 		"buildings": _buildings(overpass, origin, bounds),
 		"roads": roads.roads,
-		"water": [],
+		"water": _water(overpass, origin, bounds),
 		"parks": _parks(overpass, origin, box),
 		"sidewalks": roads.sidewalks,
 		"crossings": _crossings(overpass, origin, bounds),
@@ -102,6 +102,27 @@ static func _roads(overpass: Dictionary, origin: Dictionary, box: PackedVector2A
 			if kind in SIDEWALK_KINDS and tags.get("footway") != "crossing":
 				sidewalks.append(_to_json(piece))
 	return {"roads": roads, "sidewalks": sidewalks}
+
+
+## Sea from natural=coastline ways (direction kept), plus natural=water ways and relations.
+static func _water(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> Array:
+	var coast: Array[PackedVector2Array] = []
+	var areas: Array[PackedVector2Array] = []
+	for e in overpass.elements:
+		var tags: Dictionary = e.get("tags", {})
+		if e.type == "way" and tags.get("natural") == "coastline":
+			coast.append(_geometry_points(e, origin))
+		elif tags.get("natural") == "water":
+			if e.type == "way":
+				var pts := _geometry_points(e, origin)
+				if pts.size() > 3 and pts[0] == pts[pts.size() - 1]:
+					areas.append(_open_ring(pts))
+			else:
+				areas.append_array(_outer_rings(e, origin))
+	var out: Array = []
+	for ring in OsmWater.polygons(stitch(coast, false), areas, bounds):
+		out.append(_to_json(ring))
+	return out
 
 
 static func _crossings(overpass: Dictionary, origin: Dictionary, bounds: Rect2) -> Array:
@@ -242,10 +263,18 @@ static func _open_ring(points: PackedVector2Array) -> PackedVector2Array:
 	return ring
 
 
+## Rounds float32-widened values back to 0.01 so the JSON shows no float32 noise.
+static func _numbers(values: Array) -> Array:
+	var out := []
+	for v in values:
+		out.append(snappedf(v, 0.01))
+	return out
+
+
 static func _to_json(points: PackedVector2Array) -> Array:
 	var out := []
 	for p in points:
-		out.append([p.x, p.y])
+		out.append([snappedf(p.x, 0.01), snappedf(p.y, 0.01)])
 	return out
 
 

@@ -253,3 +253,89 @@ func test_uptown_matches_committed_map() -> void:
 	ok(map.sidewalks.size() >= 900, "sidewalks %d" % map.sidewalks.size())
 	ok(map.crossings.size() > 200, "crossings %d" % map.crossings.size())
 	eq(OsmBake.to_text(map), FileAccess.get_file_as_string("res://maps/saint_john_uptown.json"), "committed file is the Bake of the saved response")
+
+
+func _coast(id: int, offsets: Array) -> Dictionary:
+	return _way(id, offsets, {"natural": "coastline"})
+
+
+## True when map point (x east, z south) is inside any baked water polygon.
+func _wet(data: Dictionary, x: float, z: float) -> bool:
+	for ring in data.water:
+		var pts := PackedVector2Array()
+		for p in ring:
+			pts.append(Vector2(p[0], p[1]))
+		if Geometry2D.is_point_in_polygon(Vector2(x, z), pts):
+			return true
+	return false
+
+
+func test_coastline_makes_sea_on_its_right() -> void:
+	# Heading east, the right hand is south, which is +z.
+	var data := _baked([_coast(1, [[-600, 0], [600, 0]])])
+	ok(_wet(data, 0, 200), "south of the line is water")
+	ok(not _wet(data, 0, -200), "north of the line is land")
+
+
+func test_reversed_coastline_flips_the_sea() -> void:
+	var data := _baked([_coast(1, [[600, 0], [-600, 0]])])
+	ok(_wet(data, 0, -200), "north is water")
+	ok(not _wet(data, 0, 200), "south is land")
+
+
+func test_two_coastlines_make_a_channel() -> void:
+	# East-bound at z=200 has sea to its south; west-bound at z=-200 has sea to its north.
+	var data := _baked([_coast(1, [[-600, -200], [600, -200]]), _coast(2, [[600, 200], [-600, 200]])])
+	ok(_wet(data, 0, 300), "south of the east-bound line")
+	ok(not _wet(data, 0, 0), "between is land")
+	ok(_wet(data, 0, -300), "north of the west-bound line")
+
+
+func test_split_coastline_is_joined() -> void:
+	var data := _baked([_coast(1, [[-600, 0], [0, 0]]), _coast(2, [[0, 0], [600, 0]])])
+	eq(data.water.size(), 1, "one polygon")
+	ok(_wet(data, 0, 200), "south is water")
+
+
+func test_water_relation() -> void:
+	var ring := _closed(_square(0, 0, 100))
+	var half_a := _geometry(ring.slice(0, 3))
+	var half_b := _geometry(ring.slice(2, 5))
+	var data := _baked([{"type": "relation", "id": 9, "tags": {"natural": "water"}, "members": [
+		{"type": "way", "role": "outer", "geometry": half_a},
+		{"type": "way", "role": "outer", "geometry": half_b}]}])
+	eq(data.water.size(), 1, "one polygon")
+	ok(_wet(data, 0, 0), "inside the lake")
+	ok(not _wet(data, 200, 0), "outside the lake")
+
+
+func test_water_way_is_a_polygon() -> void:
+	var data := _baked([_building_way(1, _square(0, 0, 100), {"natural": "water"})])
+	eq(data.water.size(), 1, "one polygon")
+	eq(MapData.problems(data), PackedStringArray(), "valid")
+
+
+func test_uptown_water() -> void:
+	var source := OsmBake.read_overpass("res://maps/source/saint_john_uptown.osm.json.gz")
+	var map := OsmBake.bake(source, OsmBake.UPTOWN)
+	var at := func(lat: float, lon: float) -> bool:
+		var p := OsmBake.project(lat, lon, OsmBake.UPTOWN.origin)
+		return _wet(map, p.x, p.y)
+	ok(at.call(45.2690, -66.0690), "harbour is water")
+	ok(at.call(45.2700, -66.0455), "Courtenay Bay is water")
+	ok(not at.call(45.2737, -66.0582), "King Square is land")
+	ok(not at.call(45.2771, -66.0718), "Fort Howe is land")
+	var wet_buildings := 0
+	for b in map.buildings:
+		var sum := Vector2.ZERO
+		for p in b.footprint:
+			sum += Vector2(p[0], p[1])
+		sum /= b.footprint.size()
+		if _wet(map, sum.x, sum.y):
+			wet_buildings += 1
+	eq(wet_buildings, 0, "no building in water")
+	for ring in map.water:
+		var pts := PackedVector2Array()
+		for p in ring:
+			pts.append(Vector2(p[0], p[1]))
+		ok(not Geometry2D.triangulate_polygon(pts).is_empty(), "water polygon triangulates")
