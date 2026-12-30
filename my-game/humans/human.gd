@@ -23,6 +23,7 @@ const LEGS_SIZE := Vector3(1.8, 0.9, 1.8)
 
 const LEGS_LOOK_SIZE := Vector3(0.45, 0.9, 0.3)
 const TORSO_LOOK_SIZE := Vector3(0.6, 0.9, 0.35)
+const TORSO_LOOK_Y := 1.35
 const COAT_LOOK_SIZE := Vector3(0.8, 1.5, 0.5)
 const COAT_LOOK_Y := 1.15
 const HEAD_LOOK_RADIUS := 0.22
@@ -66,7 +67,7 @@ func _init() -> void:
 	var skin := StandardMaterial3D.new()
 	skin.albedo_color = SKIN_COLOR
 	_add_look(_box(LEGS_LOOK_SIZE), _trousers, LEGS_CENTER_Y)
-	_torso_look = _add_look(_box(TORSO_LOOK_SIZE), _shirt, TORSO_CENTER_Y - 0.05)
+	_torso_look = _add_look(_box(TORSO_LOOK_SIZE), _shirt, TORSO_LOOK_Y)
 	_coat_look = _add_look(_box(COAT_LOOK_SIZE), _shirt, COAT_LOOK_Y)
 	_add_look(_sphere(HEAD_LOOK_RADIUS), skin, HEAD_LOOK_Y)
 	_hat_looks.append(_add_look(_cylinder(BRIM_RADIUS, BRIM_HEIGHT), _trousers, BRIM_Y))
@@ -125,18 +126,20 @@ func dress(value: int, shirt := DEFAULT_SHIRT, trousers := DEFAULT_TROUSERS) -> 
 
 ## The Human a Poop ray result touched, or null.
 static func from_hit(hit: Dictionary) -> Human:
-	var zone: Object = hit.get("collider")
-	if zone is Area3D and zone.has_meta(ZONE_META):
-		return zone.get_parent() as Human
-	return null
+	var zone := _zone_area(hit)
+	return zone.get_parent() as Human if zone != null else null
 
 
 ## Which `Zone` a ray result touched, or `NO_ZONE` when it is not a Human.
 static func zone_of(hit: Dictionary) -> int:
+	var zone := _zone_area(hit)
+	return zone.get_meta(ZONE_META) if zone != null else NO_ZONE
+
+
+## The Hit Zone area a ray result touched, or null.
+static func _zone_area(hit: Dictionary) -> Area3D:
 	var zone: Object = hit.get("collider")
-	if zone is Area3D and zone.has_meta(ZONE_META):
-		return zone.get_meta(ZONE_META)
-	return NO_ZONE
+	return zone if zone is Area3D and zone.has_meta(ZONE_META) else null
 
 
 func _length() -> float:

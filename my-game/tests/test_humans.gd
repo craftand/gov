@@ -15,8 +15,40 @@ const MIN_MOVED := 1.0
 const HUMAN_COUNT := 60
 const FAR_GULL := Vector3(-800, 30, 0)
 const NEAR_RANGE := 220.0
-const MIN_NEAR := 30
+## Measured 60 of 60 at this spot: the ring pick always finds a spot when one exists, so nearly all must be near.
+const MIN_NEAR := 58
 const SETTLE_FRAMES := 60
+const LOCK_RANGE := 25.0
+const NEAR_HUMAN := 3.0
+const FAR_HUMAN := 10.0
+const OUT_OF_RANGE := 40.0
+const WIND_LOCK_GULL := Vector3(0, 45, 0)
+const WIND_LOCK_HUMAN := Vector3(0, 0, -20)
+const LOCK_WIND := Vector3(8, 0, 0)
+const MIN_LOCK_WIND_SHIFT := 1.0
+const WALKING_GULL := Vector3(0, 30, 0)
+static var walking_path := PackedVector2Array([Vector2(-100, -30), Vector2(100, -30)])
+const WALKING_START := 100.0
+const LEAVE_DISTANCE := 100.0
+const STILL_LOCKED_DISTANCE := 50.0
+const MAX_LOCK_NUDGE := 20.0
+const HUGE_PIXELS := 100000.0
+const FREE_PIXELS := 100.0
+const NUDGE_PIXELS := 50.0
+const MIN_RETICLE_SHIFT := 3.0
+const MOUSE_PIXELS := 200.0
+const LOCK_SETTLE_FRAMES := 2
+const BIG_BOUNDS := Rect2(-500, -500, 1000, 1000)
+const BUILDING_RECT := Rect2(100, 30, 10, 10)
+static var through_path := PackedVector2Array([Vector2(-300, 35), Vector2(300, 35)])
+static var short_path := PackedVector2Array([Vector2(0, 80), Vector2(6, 80)])
+static var near_path := PackedVector2Array([Vector2(250, 0), Vector2(290, 0)])
+static var far_path := PackedVector2Array([Vector2(-400, -400), Vector2(-380, -400)])
+const WALKERS := 20
+const INSIDE_CHECK_SECONDS := 40
+const MAX_FALLBACK := 300.0
+## The Gull starts at rest; this lets it pick up speed so the Reticle is ahead of it.
+const FLY_FRAMES := 10
 
 
 ## Drops a Poop dx metres beside a still Human dressed in `protection`; returns the ray result.
@@ -135,28 +167,6 @@ func test_no_sidewalk_in_reach() -> void:
 
 # --- Lock-on ---
 
-const LOCK_RANGE := 25.0
-const NEAR_HUMAN := 3.0
-const FAR_HUMAN := 10.0
-const OUT_OF_RANGE := 40.0
-const WIND_LOCK_GULL := Vector3(0, 45, 0)
-const WIND_LOCK_HUMAN := Vector3(0, 0, -20)
-const LOCK_WIND := Vector3(8, 0, 0)
-const MIN_LOCK_WIND_SHIFT := 1.0
-const WALKING_GULL := Vector3(0, 30, 0)
-const WALKING_PATH := [Vector2(-100, -30), Vector2(100, -30)]
-const WALKING_START := 100.0
-const LEAVE_DISTANCE := 100.0
-const MAX_LOCK_NUDGE := 20.0
-const HUGE_PIXELS := 100000.0
-const FREE_PIXELS := 100.0
-const NUDGE_PIXELS := 50.0
-const MIN_RETICLE_SHIFT := 3.0
-const MOUSE_PIXELS := 200.0
-const LOCK_SETTLE_FRAMES := 2
-## The Gull starts at rest; this lets it pick up speed so the Reticle is ahead of it.
-const FLY_FRAMES := 10
-
 
 ## A Run with the Gull held still at `gull_position`, no Wind and `count` standing Humans.
 func _still_run(gull_position: Vector3, count: int) -> Run:
@@ -170,7 +180,7 @@ func _still_run(gull_position: Vector3, count: int) -> Run:
 	return run
 
 
-func _hold_lock(run: Run) -> void:
+func _hold_lock() -> void:
 	Input.action_press("lock_on")
 	await step(LOCK_SETTLE_FRAMES)
 
@@ -186,7 +196,7 @@ func test_lock_picks_nearest_human() -> void:
 	var humans := run.humans.humans
 	humans[0].position = reticle + Vector3(FAR_HUMAN, 0, 0)
 	humans[1].position = reticle + Vector3(0, 0, NEAR_HUMAN)
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.locked, humans[1], "locked the 3 m Human")
 	await _release_lock()
 	eq(run.aim.locked, null, "released")
@@ -195,7 +205,7 @@ func test_lock_picks_nearest_human() -> void:
 func test_lock_with_nobody_near() -> void:
 	var run := await _still_run(WALKING_GULL, 1)
 	run.humans.humans[0].position = run.aim.reticle_point + Vector3(OUT_OF_RANGE, 0, 0)
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.locked, null, "nobody within %s m" % LOCK_RANGE)
 	var before := run.aim.reticle_point
 	run.aim.move(Vector2(MOUSE_PIXELS, 0))
@@ -209,7 +219,7 @@ func test_locked_poop_hits_a_walking_human() -> void:
 	run.wind = Wind.steady(Vector3.ZERO)
 	run.gull.global_position = WALKING_GULL
 	var human := Fixtures.keep_humans(run, 1)[0]
-	human.walk(PackedVector2Array(WALKING_PATH), WALKING_START)
+	human.walk(walking_path, WALKING_START)
 	var hits: Array[Dictionary] = []
 	run.poop_landed.connect(func(hit: Dictionary) -> void: hits.append(hit))
 	await step(FLY_FRAMES)
@@ -235,7 +245,7 @@ func _locked_drop_in_wind(pixels: float) -> Human:
 	var run := await _still_run(WIND_LOCK_GULL, 1)
 	run.wind = Wind.steady(LOCK_WIND)
 	run.humans.humans[0].position = WIND_LOCK_HUMAN
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.locked, run.humans.humans[0], "locked")
 	run.aim.move(Vector2(pixels, 0))
 	await step(LOCK_SETTLE_FRAMES)
@@ -244,6 +254,7 @@ func _locked_drop_in_wind(pixels: float) -> Human:
 	run.spawn_poop(run.gull.global_position, run.aim.launch_velocity)
 	await step(FALL_FRAMES)
 	await _release_lock()
+	eq(hits.size(), 1, "the Poop landed")
 	return Human.from_hit(hits[0]) if hits.size() == 1 else null
 
 
@@ -257,7 +268,7 @@ func test_locked_human_can_be_hit_in_wind() -> void:
 func test_wind_shifts_a_locked_reticle() -> void:
 	var run := await _still_run(WIND_LOCK_GULL, 1)
 	run.humans.humans[0].position = WIND_LOCK_HUMAN
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.locked, run.humans.humans[0], "locked")
 	var calm_x := run.aim.landing_point.x
 	run.wind = Wind.steady(LOCK_WIND)
@@ -270,14 +281,17 @@ func test_lock_drops_when_target_leaves() -> void:
 	var run := await _still_run(WALKING_GULL, 1)
 	var human := run.humans.humans[0]
 	human.position = run.aim.reticle_point
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.locked, human, "locked")
+	human.global_position = run.gull.global_position * Vector3(1, 0, 1) + Vector3(STILL_LOCKED_DISTANCE, 0, 0)
+	await step(LOCK_SETTLE_FRAMES)
+	eq(run.aim.locked, human, "still locked at 50 m")
 	human.position += Vector3(LEAVE_DISTANCE, 0, 0)
 	await step(LOCK_SETTLE_FRAMES)
-	eq(run.aim.locked, null, "dropped when 100 m away")
+	eq(run.aim.locked, null, "dropped when 150 m away")
 	await _release_lock()
 	human.position = run.aim.reticle_point
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.locked, human, "locked again")
 	run.humans.relocated.emit(human)
 	eq(run.aim.locked, null, "dropped when relocated")
@@ -289,7 +303,7 @@ func test_reticle_turns_red_while_locked() -> void:
 	var material := run.aim.reticle.mesh.material as StandardMaterial3D
 	eq(material.albedo_color, Aim.RETICLE_COLOR, "free colour")
 	run.humans.humans[0].position = run.aim.reticle_point + Vector3(NEAR_HUMAN, 0, 0)
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(material.albedo_color, Aim.LOCKED_COLOR, "locked colour")
 	await _release_lock()
 	eq(material.albedo_color, Aim.RETICLE_COLOR, "free colour again")
@@ -302,7 +316,7 @@ func test_release_restores_the_free_aim() -> void:
 	var free_offset := run.aim.offset
 	var free_reticle := run.aim.reticle_point
 	run.humans.humans[0].position = free_reticle + Vector3(NEAR_HUMAN, 0, 0)
-	await _hold_lock(run)
+	await _hold_lock()
 	run.aim.move(Vector2(NUDGE_PIXELS, 0))
 	await step(LOCK_SETTLE_FRAMES)
 	eq(run.aim.offset, free_offset, "locked mouse moves leave the free offset alone")
@@ -313,12 +327,92 @@ func test_release_restores_the_free_aim() -> void:
 func test_lock_nudge_is_limited() -> void:
 	var run := await _still_run(WALKING_GULL, 1)
 	run.humans.humans[0].position = run.aim.reticle_point + Vector3(NEAR_HUMAN, 0, 0)
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.lock_nudge, Vector2.ZERO, "the nudge starts at zero")
 	run.aim.move(Vector2(HUGE_PIXELS, 0))
 	ok(run.aim.lock_nudge.length() <= MAX_LOCK_NUDGE + 0.001, "nudge at most %s m, got %s" % [MAX_LOCK_NUDGE, run.aim.lock_nudge.length()])
 	ok(run.aim.lock_nudge.length() > MAX_LOCK_NUDGE - 0.001, "and reaches it")
 	await _release_lock()
-	await _hold_lock(run)
+	await _hold_lock()
 	eq(run.aim.lock_nudge, Vector2.ZERO, "a new lock starts at zero again")
 	await _release_lock()
+
+
+func test_freeing_the_locked_human_clears_the_lock() -> void:
+	var run := await _still_run(WALKING_GULL, 1)
+	var human := run.humans.humans[0]
+	human.position = run.aim.reticle_point + Vector3(NEAR_HUMAN, 0, 0)
+	await _hold_lock()
+	eq(run.aim.locked, human, "locked")
+	run.humans.humans.erase(human)
+	human.free()
+	await step(LOCK_SETTLE_FRAMES)
+	eq(run.aim.locked, null, "the lock cleared")
+	await _release_lock()
+
+
+# --- Sidewalks and the crowd ---
+
+## A Map with only the given sidewalks, over a 1 km square, with one 10 m building at (100..110, 30..40), in reach of Humans spawned 60-180 m from the Gull.
+func _map_with(sidewalks: Array[PackedVector2Array]) -> MapData:
+	var map := Fixtures.small_map()
+	map.bounds = BIG_BOUNDS
+	map.sidewalks = sidewalks
+	return map
+
+
+func test_humans_never_walk_through_a_building() -> void:
+	var map := _map_with([Fixtures.line(Vector2(-90, 0), Vector2(90, 0)), through_path])
+	map.buildings.assign([{"id": 1, "height": 12.0, "footprint": Fixtures.rect(100, 30, 110, 40)}])
+	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), map)
+	run.gull.set_physics_process(false)
+	eq(run.humans.humans.size(), HUMAN_COUNT, "Humans spawned")
+	var inside := 0
+	var on_the_building_street := 0
+	for second in INSIDE_CHECK_SECONDS:
+		await step(FRAMES_PER_SECOND)
+		for human in run.humans.humans:
+			if BUILDING_RECT.has_point(Vector2(human.position.x, human.position.z)):
+				inside += 1
+			if absf(human.position.z - through_path[0].y) < SIDEWALK_TOLERANCE:
+				on_the_building_street += 1
+	eq(inside, 0, "Human-seconds inside the building")
+	ok(on_the_building_street > 0, "the pieces of the sidewalk beside the building are still walked")
+
+
+func test_short_pieces_are_dropped() -> void:
+	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), _map_with([short_path]))
+	eq(run.humans.humans.size(), 0, "a 6 m sidewalk is not walked")
+
+
+func test_fallback_widens_the_ring_at_begin() -> void:
+	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), _map_with([near_path, Fixtures.line(Vector2(10, 10), Vector2(30, 10))]))
+	ok(run.humans.humans.size() > 0, "sidewalk 250 m away is used")
+	for human in run.humans.humans:
+		var distance := Vector2(human.position.x, human.position.z).length()
+		ok(distance <= MAX_FALLBACK, "within %s m, at %s" % [MAX_FALLBACK, human.position])
+		ok(distance >= HumanSpawner.MIN_SPAWN_DISTANCE, "the ring is widened before its inner edge is dropped, at %s" % human.position)
+
+
+func test_nobody_spawns_beyond_the_fallback() -> void:
+	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), _map_with([far_path]))
+	eq(run.humans.humans.size(), 0, "sidewalk 560 m away is not used")
+
+
+func test_relocated_is_silent_when_nothing_is_in_reach() -> void:
+	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), _map_with([near_path]))
+	run.gull.set_physics_process(false)
+	var count := [0]
+	run.humans.relocated.connect(func(_human: Human) -> void: count[0] += 1)
+	await step(SETTLE_FRAMES)
+	eq(count[0], 0, "no Human was relocated")
+	for human in run.humans.humans:
+		human.position = Vector3(near_path[0].x, 0, 0)
+	await step(SETTLE_FRAMES)
+	eq(count[0], 0, "still none, the only sidewalk is outside the 60-180 m ring")
+
+
+func test_a_poop_on_a_human_leaves_no_splat() -> void:
+	var hit := await _drop_on(0.0, Human.Protection.NONE)
+	ok(Human.from_hit(hit) != null, "hit the Human")
+	eq(tree.get_nodes_in_group(Splat.GROUP).size(), 0, "no Splat on a Hit Zone")

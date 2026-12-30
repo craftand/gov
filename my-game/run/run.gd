@@ -54,7 +54,7 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	await _builder.build(map_data)
 	_building = false
 	print("Run: built %s, max frame %.1f ms, %d yields" % [map_data.name, max_build_frame_ms, _builder.yields])
-	humans.begin(map_data, run_seed, gull)
+	await humans.begin(map_data, run_seed, gull)
 	playing = true
 	gull.set_physics_process(true)
 	started.emit()
@@ -95,6 +95,7 @@ func spawn_poop(start: Vector3, velocity: Vector3) -> Poop:
 
 
 func _on_poop_landed(hit: Dictionary) -> void:
-	if not hit.is_empty():
+	# A Hit Zone is an Area with no surface normal; scoring feedback for it comes with Scoring.
+	if not hit.is_empty() and not hit.collider is Area3D:
 		Splat.place(_splats, hit.position, hit.normal)
 	poop_landed.emit(hit)

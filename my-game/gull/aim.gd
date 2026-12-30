@@ -40,8 +40,10 @@ var offset := Vector2.ZERO
 var humans: HumanSpawner:
 	set(value):
 		humans = value
-		humans.relocated.connect(_on_relocated)
-## The Human Lock-on follows, or null while the aim is free.
+		if humans != null and not humans.relocated.is_connected(_on_relocated):
+			humans.relocated.connect(_on_relocated)
+## The Human Lock-on follows, or null while the aim is free. A lock that is dropped (target too far, relocated or freed)
+## stays dropped until `lock_on` is released and pressed again. Distances here are horizontal.
 var locked: Human
 ## While locked, the mouse offset from the Human's predicted position in the Gull's frame; starts at zero for each lock.
 var lock_nudge := Vector2.ZERO
@@ -103,13 +105,7 @@ func refresh(delta: float) -> void:
 	var level_velocity := Vector3(gull.velocity.x, 0.0, gull.velocity.z)
 	var ahead := Vector3(-gull.global_basis.z.x, 0.0, -gull.global_basis.z.z).normalized()
 	var right := ahead.cross(Vector3.UP)
-	var target: Vector3
-	if locked != null:
-		# The Wind is left out on purpose: the player corrects it with the mouse.
-		var head := locked.global_position + Vector3.UP * Human.HEAD_CENTER_Y
-		target = head + locked.velocity * Ballistics.fall_time(start.y - head.y) + right * lock_nudge.x + ahead * lock_nudge.y
-	else:
-		target = Ballistics.landing_point(start, level_velocity, Vector3.ZERO) + right * offset.x + ahead * offset.y
+	var target := _locked_target(start, ahead, right) if locked != null else Ballistics.landing_point(start, level_velocity, Vector3.ZERO) + right * offset.x + ahead * offset.y
 	launch_velocity = Ballistics.launch_velocity(start, target, gull.velocity)
 	var scan_time := Ballistics.fall_time(start.y) + SCAN_MARGIN
 	var hit := Ballistics.first_hit(get_world_3d().direct_space_state, start, launch_velocity, wind, Poop.HIT_MASK, scan_time)
@@ -126,21 +122,26 @@ func refresh(delta: float) -> void:
 		reticle.reset_physics_interpolation()
 
 
+## The locked Human's head plus where it walks while a Poop falls, moved by the nudge. The Wind is left out on
+## purpose: the player corrects it with the mouse.
+func _locked_target(start: Vector3, ahead: Vector3, right: Vector3) -> Vector3:
+	var head := locked.global_position + Vector3.UP * Human.HEAD_CENTER_Y
+	return head + locked.velocity * Ballistics.fall_time(start.y - head.y) + right * lock_nudge.x + ahead * lock_nudge.y
+
+
 ## Locks the Human nearest the Reticle when `lock_on` is pressed, and lets go on release or when it is too far from the Gull.
 func _update_lock() -> void:
 	var held := Input.is_action_pressed("lock_on")
 	if held and not _lock_held:
-		_lock(humans.nearest(reticle_point, LOCK_RANGE))
+		_lock(humans.nearest(reticle_point, LOCK_RANGE) if humans != null else null)
 	elif not held:
 		_lock(null)
 	_lock_held = held
-	if locked != null and not _is_in_reach(locked):
+	if locked != null and not (is_instance_valid(locked) and _is_in_reach(locked)):
 		_lock(null)
 
 
 func _is_in_reach(human: Human) -> bool:
-	if not is_instance_valid(human):
-		return false
 	var apart := human.global_position - gull.global_position
 	return Vector2(apart.x, apart.z).length() <= LOCK_BREAK_DISTANCE
 

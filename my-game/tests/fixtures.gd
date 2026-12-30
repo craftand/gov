@@ -18,6 +18,10 @@ static func small_map() -> MapData:
 	return map
 
 
+static func line(from: Vector2, to: Vector2) -> PackedVector2Array:
+	return PackedVector2Array([from, to])
+
+
 static func rect(x0: float, z0: float, x1: float, z1: float) -> PackedVector2Array:
 	return PackedVector2Array([Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1)])
 

@@ -107,7 +107,7 @@ static func _roads(overpass: Dictionary, origin: Dictionary, box: PackedVector2A
 			continue
 		for piece in _clip_line(_geometry_points(e, origin), box):
 			roads.append({"kind": kind, "width": _road_width(kind), "points": _to_json(piece)})
-			if kind in SIDEWALK_KINDS and not tags.get("footway", "") in NON_SIDEWALK_FOOTWAYS:
+			if kind in SIDEWALK_KINDS and tags.get("footway", "") not in NON_SIDEWALK_FOOTWAYS:
 				sidewalks.append(_to_json(piece))
 	return {"roads": roads, "sidewalks": sidewalks}
 
