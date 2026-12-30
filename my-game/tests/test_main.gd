@@ -30,3 +30,41 @@ func test_missing_map_shows_error_and_starts_no_run() -> void:
 	var label: Label = main.get_node("Loading")
 	ok(label.visible, "error label shown")
 	eq(label.text, Main.load_problem(null), "error text")
+
+
+func _start_main() -> Main:
+	var main: Main = add(load("res://main/main.tscn").instantiate())
+	var frames := 0
+	while (main.run == null or not main.run.playing) and frames < 600:
+		await step(1)
+		frames += 1
+	return main
+
+
+func _press_pause() -> void:
+	var event := InputEventAction.new()
+	event.action = "pause"
+	event.pressed = true
+	Input.parse_input_event(event)
+
+
+func test_pause_action_toggles() -> void:
+	var main := await _start_main()
+	_press_pause()
+	await step(2)
+	ok(tree.paused, "paused after the first press")
+	ok(main.get_node("Paused").visible, "Paused label shown")
+	_press_pause()
+	await step(2)
+	ok(not tree.paused, "resumed after the second press")
+	ok(not main.get_node("Paused").visible, "Paused label hidden")
+	tree.paused = false
+
+
+func test_losing_focus_pauses() -> void:
+	var main := await _start_main()
+	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	ok(tree.paused, "paused on focus out")
+	main.set_paused(false)
+	ok(not tree.paused, "set_paused(false) resumes")
+	tree.paused = false

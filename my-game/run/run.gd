@@ -19,6 +19,7 @@ func _ready() -> void:
 	Controls.register()
 	gull = $Gull
 	gull.set_physics_process(false)
+	$Camera.target = gull
 
 
 ## A coroutine: builds the Map, then sets `playing` and emits `started`.

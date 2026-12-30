@@ -130,3 +130,12 @@ func test_gull_does_not_enter_buildings() -> void:
 		await step(1)
 		var p := run.gull.position
 		ok(not (p.x > 30.0 and p.x < 40.0 and p.z > 30.0 and p.z < 40.0 and p.y < 12.0), "inside the building at frame %d" % i)
+
+
+func test_camera_follows_gull() -> void:
+	var run := await Fixtures.start_run(self)
+	await step(120)
+	var camera: ChaseCamera = run.get_node("Camera")
+	var offset := camera.global_position - run.gull.global_position
+	ok(offset.length() >= 6.0 and offset.length() <= 16.0, "camera 6-16 m from the Gull, got %s" % offset.length())
+	ok(offset.dot(-run.gull.global_basis.z) < 0.0, "camera is behind the Gull")

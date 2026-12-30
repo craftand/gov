@@ -1,6 +1,6 @@
 class_name Main
 extends Node
-## Screen flow. For now it starts a Run on the uptown Map straight away.
+## Screen flow. For now it starts a Run on the uptown Map straight away, and owns pausing.
 
 const MAP_PATH := "res://maps/saint_john_uptown.json"
 
@@ -8,10 +8,29 @@ var run: Run
 
 @onready var _loading: Label = $Loading
 @onready var _loading_text: String = _loading.text
+@onready var _paused_label: Label = $Paused
 
 
 func _ready() -> void:
+	Controls.register()
 	start_run()
+
+
+func _input(event: InputEvent) -> void:
+	if run != null and event.is_action_pressed("pause"):
+		set_paused(not get_tree().paused)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and run != null and run.playing:
+		set_paused(true)
+
+
+## Pausing freezes the Run, shows the label and frees the mouse; resuming captures it again.
+func set_paused(value: bool) -> void:
+	get_tree().paused = value
+	_paused_label.visible = value
+	_update_mouse()
 
 
 ## Why a Run cannot start with this Map, or "" when it can.
@@ -35,5 +54,15 @@ func start_with(map: MapData) -> void:
 		return
 	run = load("res://run/run.tscn").instantiate()
 	add_child(run)
-	run.started.connect(_loading.hide)
+	run.started.connect(_on_run_started)
 	run.begin(map, randi())
+
+
+func _on_run_started() -> void:
+	_loading.hide()
+	_update_mouse()
+
+
+func _update_mouse() -> void:
+	var flying := run != null and run.playing and not get_tree().paused
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if flying else Input.MOUSE_MODE_VISIBLE
