@@ -15,3 +15,10 @@ run = ["godot --headless --path my-game --import", "godot --path my-game"]
 [tasks.edit]
 description = "Open the project in the Godot editor"
 run = "godot --editor --path my-game"
+
+[tasks.bake]
+description = "Rebuild the Saint John uptown MapData from the saved Overpass response"
+run = [
+  "godot --headless --path my-game --import",
+  "godot --headless --path my-game --script res://tools/bake.gd",
+]

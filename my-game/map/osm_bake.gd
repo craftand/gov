@@ -7,6 +7,17 @@ const CREDIT := "Map data © OpenStreetMap contributors, available under the ODb
 const M_PER_LAT := 110540.0
 const M_PER_LON_AT_EQUATOR := 111320.0
 const METRES_PER_LEVEL := 3.2
+const UPTOWN := {
+	"name": "Saint John uptown",
+	"origin": {"lat": 45.2737, "lon": -66.0582},
+	"south": 45.255, "west": -66.085, "north": 45.285, "east": -66.035,
+}
+const ROAD_WIDTHS := {
+	"motorway": 12.0, "trunk": 12.0, "primary": 12.0, "secondary": 10.0, "tertiary": 9.0,
+	"residential": 7.0, "unclassified": 7.0, "living_street": 7.0, "service": 4.0, "track": 4.0,
+	"footway": 2.5, "cycleway": 2.5, "path": 2.5, "pedestrian": 2.5, "steps": 2.5,
+}
+const SIDEWALK_KINDS: Array[String] = ["footway", "path", "pedestrian", "living_street"]
 
 
 static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
@@ -35,6 +46,46 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 				continue
 			buildings.append({"id": int(e.id), "height": _height(e, ring), "footprint": _to_json(ring)})
 
+	var roads: Array = []
+	var sidewalks: Array = []
+	var crossings: Array = []
+	var parks: Array = []
+	var box := PackedVector2Array([
+		bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)])
+	for e in overpass.elements:
+		var tags: Dictionary = e.get("tags", {})
+		if e.type == "node" and tags.get("highway") == "crossing":
+			var p := project(e.lat, e.lon, origin)
+			if bounds.has_point(p):
+				crossings.append([p.x, p.y])
+		elif e.type == "way" and tags.has("highway") and tags.get("indoor") != "yes":
+			var kind := _road_kind(tags.highway)
+			if kind.is_empty():
+				continue
+			var line := _geometry_points(e, origin)
+			for piece in _clip_line(line, box):
+				roads.append({"kind": kind, "width": _road_width(kind), "points": _to_json(piece)})
+				if kind in SIDEWALK_KINDS and tags.get("footway") != "crossing":
+					sidewalks.append(_to_json(piece))
+		elif _is_park(tags):
+			var rings: Array[PackedVector2Array] = []
+			if e.type == "way":
+				rings.append(_open_ring(_geometry_points(e, origin)))
+			elif e.type == "relation":
+				var outers: Array[PackedVector2Array] = []
+				for m in e.get("members", []):
+					if m.type == "way" and m.role == "outer":
+						outers.append(_geometry_points(m, origin))
+				for ring in stitch(outers, true):
+					if ring.size() > 1 and ring[0] == ring[ring.size() - 1]:
+						rings.append(_open_ring(ring))
+			for ring in rings:
+				if ring.size() < 3:
+					continue
+				for piece in Geometry2D.intersect_polygons(ring, box):
+					if not Geometry2D.is_polygon_clockwise(piece):
+						parks.append(_to_json(_snap(piece)))
+
 	return {
 		"version": MapData.VERSION,
 		"name": area.name,
@@ -43,12 +94,59 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 		"bounds": [bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y],
 		"terrain": null,
 		"buildings": buildings,
-		"roads": [],
+		"roads": roads,
 		"water": [],
-		"parks": [],
-		"sidewalks": [],
-		"crossings": [],
+		"parks": parks,
+		"sidewalks": sidewalks,
+		"crossings": crossings,
 	}
+
+
+## Reads a gzipped Overpass JSON response (`out geom;`).
+static func read_overpass(path: String) -> Dictionary:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var text := bytes.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8()
+	var data: Variant = JSON.parse_string(text)
+	if not data is Dictionary:
+		push_error("OsmBake: %s is missing or not a gzipped Overpass JSON object" % path)
+		return {"elements": []}
+	return data
+
+
+## Compact JSON plus a newline: the committed MapData file format.
+static func to_text(map: Dictionary) -> String:
+	return JSON.stringify(map) + "\n"
+
+
+static func _road_kind(highway: String) -> String:
+	if ROAD_WIDTHS.has(highway) or highway.ends_with("_link"):
+		return highway
+	return ""
+
+
+static func _road_width(kind: String) -> float:
+	return ROAD_WIDTHS.get(kind, 6.0)
+
+
+static func _is_park(tags: Dictionary) -> bool:
+	return tags.get("leisure") == "park" or tags.get("landuse") == "grass" or tags.get("natural") == "wood"
+
+
+static func _snap(points: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in points:
+		out.append(Vector2(snappedf(p.x, 0.01), snappedf(p.y, 0.01)))
+	return out
+
+
+static func _clip_line(line: PackedVector2Array, box: PackedVector2Array) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	if line.size() < 2:
+		return out
+	for piece in Geometry2D.intersect_polyline_with_polygon(line, box):
+		if piece.size() >= 2:
+			out.append(_snap(piece))
+	return out
 
 
 ## Local metres from the origin: x east, z south, rounded to 0.01.

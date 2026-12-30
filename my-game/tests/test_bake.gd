@@ -7,13 +7,14 @@ const CREDIT := "Map data © OpenStreetMap contributors, available under the ODb
 func _area() -> Dictionary:
 	var a := _latlon(500.0, 500.0)
 	var b := _latlon(-500.0, -500.0)
-	return {"name": "test", "origin": ORIGIN, "south": b.x, "west": b.y, "north": a.x, "east": a.y}
+	return {"name": "test", "origin": ORIGIN, "south": b[0], "west": b[1], "north": a[0], "east": a[1]}
 
 
-# Metre offsets (east, north) from the origin to (lat, lon) as a Vector2(lat, lon).
-func _latlon(east: float, north: float) -> Vector2:
+# Metre offsets (east, north) from the origin to [lat, lon]. An Array keeps float64;
+# a Vector2 is float32 and loses about 0.4 m at these coordinates.
+func _latlon(east: float, north: float) -> Array:
 	var m_per_lon := 111320.0 * cos(deg_to_rad(ORIGIN.lat))
-	return Vector2(ORIGIN.lat + north / M_PER_LAT, ORIGIN.lon + east / m_per_lon)
+	return [ORIGIN.lat + north / M_PER_LAT, ORIGIN.lon + east / m_per_lon]
 
 
 # Overpass `out geom` geometry: [{lat, lon}, ...] for (east, north) offsets.
@@ -21,7 +22,7 @@ func _geometry(offsets: Array) -> Array:
 	var out := []
 	for o in offsets:
 		var ll := _latlon(o[0], o[1])
-		out.append({"lat": ll.x, "lon": ll.y})
+		out.append({"lat": ll[0], "lon": ll[1]})
 	return out
 
 
@@ -114,3 +115,82 @@ func test_problems() -> void:
 	var no_roads := data.duplicate(true)
 	no_roads.erase("roads")
 	eq(MapData.problems(no_roads).size(), 1, "missing roads")
+
+
+func _way(id: int, offsets: Array, tags: Dictionary) -> Dictionary:
+	return {"type": "way", "id": id, "geometry": _geometry(offsets), "tags": tags}
+
+
+func _road_widths(kinds: Array) -> Dictionary:
+	var elements := []
+	for i in kinds.size():
+		elements.append(_way(i + 1, [[-100, i * 10], [100, i * 10]], {"highway": kinds[i]}))
+	var out := {}
+	for r in _baked(elements).roads:
+		out[r.kind] = r.width
+	return out
+
+
+func test_road_kinds_and_widths() -> void:
+	var w := _road_widths(["primary", "secondary", "tertiary", "residential", "primary_link", "service", "footway", "proposed"])
+	eq(w.get("primary"), 12.0, "primary")
+	eq(w.get("secondary"), 10.0, "secondary")
+	eq(w.get("tertiary"), 9.0, "tertiary")
+	eq(w.get("residential"), 7.0, "residential")
+	eq(w.get("primary_link"), 6.0, "primary_link")
+	eq(w.get("service"), 4.0, "service")
+	eq(w.get("footway"), 2.5, "footway")
+	ok(not w.has("proposed"), "proposed is dropped")
+
+
+func test_road_is_clipped_to_bounds() -> void:
+	var data := _baked([_way(1, [[0, 0], [900, 0]], {"highway": "primary"})])
+	eq(data.roads.size(), 1, "one road")
+	var pts: Array = data.roads[0].points
+	near(Vector2(pts[pts.size() - 1][0], pts[pts.size() - 1][1]), Vector2(500, 0), 0.1, "ends at east edge")
+
+
+func test_sidewalks() -> void:
+	var line := [[-100, 0], [100, 0]]
+	var data := _baked([
+		_way(1, line, {"highway": "footway"}),
+		_way(2, line, {"highway": "path"}),
+		_way(3, line, {"highway": "pedestrian"}),
+		_way(4, line, {"highway": "living_street"}),
+		_way(5, line, {"highway": "footway", "footway": "crossing"}),
+		_way(6, line, {"highway": "footway", "indoor": "yes"}),
+		_way(7, line, {"highway": "steps"}),
+	])
+	eq(data.sidewalks.size(), 4, "footway, path, pedestrian, living_street only")
+
+
+func test_crossings() -> void:
+	var ll := _latlon(10.0, -20.0)
+	var data := _baked([{"type": "node", "id": 1, "lat": ll[0], "lon": ll[1], "tags": {"highway": "crossing"}}])
+	eq(data.crossings.size(), 1, "one crossing")
+	near(Vector2(data.crossings[0][0], data.crossings[0][1]), Vector2(10, 20), 0.1, "x=10, z=20")
+
+
+func test_parks() -> void:
+	var data := _baked([
+		_building_way(1, _square(0, 0, 50), {"leisure": "park"}),
+		_building_way(2, _square(100, 100, 50), {"landuse": "grass"}),
+		_building_way(3, _square(-100, -100, 50), {"natural": "wood"}),
+		_building_way(4, _square(480, 0, 100), {"leisure": "park"}),
+		_building_way(5, _square(200, 200, 50), {"landuse": "farmland"}),
+	])
+	eq(data.parks.size(), 4, "three kinds plus one clipped, farmland ignored")
+	var xs := []
+	for ring in data.parks:
+		for p in ring:
+			xs.append(p[0])
+	ok(xs.max() <= 500.01, "clipped to bounds")
+
+
+func test_uptown_matches_committed_map() -> void:
+	var map := OsmBake.bake(OsmBake.read_overpass("res://maps/source/saint_john_uptown.osm.json.gz"), OsmBake.UPTOWN)
+	eq(MapData.problems(map), PackedStringArray(), "problems")
+	eq(map.buildings.size(), 4630, "buildings")
+	ok(map.sidewalks.size() >= 900, "sidewalks %d" % map.sidewalks.size())
+	ok(map.crossings.size() > 200, "crossings %d" % map.crossings.size())
+	eq(OsmBake.to_text(map), FileAccess.get_file_as_string("res://maps/saint_john_uptown.json"), "committed file is the Bake of the saved response")
