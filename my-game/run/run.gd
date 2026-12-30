@@ -36,6 +36,7 @@ func _ready() -> void:
 	aim = $Aim
 	humans = $Humans
 	aim.gull = gull
+	aim.humans = humans
 
 
 ## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind and the Reticle error only.

@@ -4,6 +4,8 @@ const FRAMES_PER_SECOND := 60
 const DROP_HEIGHT := 10.0
 ## Long enough for a Poop to fall `DROP_HEIGHT` and land.
 const DROP_FRAMES := 90
+## Long enough for a Poop to fall from the Gull's highest point.
+const FALL_FRAMES := 150
 ## Where the Hit Zone tests stand a Human: off the sidewalks and away from the building.
 const ZONE_SPOT := Vector3(0, 0, 60)
 const WALK_SECONDS := 60
@@ -129,3 +131,194 @@ func test_no_sidewalk_in_reach() -> void:
 	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), map)
 	await step(SETTLE_FRAMES)
 	eq(run.humans.humans.size(), 0, "no Humans")
+
+
+# --- Lock-on ---
+
+const LOCK_RANGE := 25.0
+const NEAR_HUMAN := 3.0
+const FAR_HUMAN := 10.0
+const OUT_OF_RANGE := 40.0
+const WIND_LOCK_GULL := Vector3(0, 45, 0)
+const WIND_LOCK_HUMAN := Vector3(0, 0, -20)
+const LOCK_WIND := Vector3(8, 0, 0)
+const MIN_LOCK_WIND_SHIFT := 1.0
+const WALKING_GULL := Vector3(0, 30, 0)
+const WALKING_PATH := [Vector2(-100, -30), Vector2(100, -30)]
+const WALKING_START := 100.0
+const LEAVE_DISTANCE := 100.0
+const MAX_LOCK_NUDGE := 20.0
+const HUGE_PIXELS := 100000.0
+const FREE_PIXELS := 100.0
+const NUDGE_PIXELS := 50.0
+const MIN_RETICLE_SHIFT := 3.0
+const MOUSE_PIXELS := 200.0
+const LOCK_SETTLE_FRAMES := 2
+## The Gull starts at rest; this lets it pick up speed so the Reticle is ahead of it.
+const FLY_FRAMES := 10
+
+
+## A Run with the Gull held still at `gull_position`, no Wind and `count` standing Humans.
+func _still_run(gull_position: Vector3, count: int) -> Run:
+	var run := await Fixtures.start_run(self)
+	run.gull.set_physics_process(false)
+	run.gull.global_position = gull_position
+	run.wind = Wind.steady(Vector3.ZERO)
+	for human in Fixtures.keep_humans(run, count):
+		human.speed = 0.0
+	await step(LOCK_SETTLE_FRAMES)
+	return run
+
+
+func _hold_lock(run: Run) -> void:
+	Input.action_press("lock_on")
+	await step(LOCK_SETTLE_FRAMES)
+
+
+func _release_lock() -> void:
+	Input.action_release("lock_on")
+	await step(LOCK_SETTLE_FRAMES)
+
+
+func test_lock_picks_nearest_human() -> void:
+	var run := await _still_run(WALKING_GULL, 2)
+	var reticle := run.aim.reticle_point
+	var humans := run.humans.humans
+	humans[0].position = reticle + Vector3(FAR_HUMAN, 0, 0)
+	humans[1].position = reticle + Vector3(0, 0, NEAR_HUMAN)
+	await _hold_lock(run)
+	eq(run.aim.locked, humans[1], "locked the 3 m Human")
+	await _release_lock()
+	eq(run.aim.locked, null, "released")
+
+
+func test_lock_with_nobody_near() -> void:
+	var run := await _still_run(WALKING_GULL, 1)
+	run.humans.humans[0].position = run.aim.reticle_point + Vector3(OUT_OF_RANGE, 0, 0)
+	await _hold_lock(run)
+	eq(run.aim.locked, null, "nobody within %s m" % LOCK_RANGE)
+	var before := run.aim.reticle_point
+	run.aim.move(Vector2(MOUSE_PIXELS, 0))
+	await step(LOCK_SETTLE_FRAMES)
+	ok(run.aim.reticle_point.distance_to(before) > MIN_RETICLE_SHIFT, "the Reticle still follows the mouse")
+	await _release_lock()
+
+
+func test_locked_poop_hits_a_walking_human() -> void:
+	var run := await Fixtures.start_run(self)
+	run.wind = Wind.steady(Vector3.ZERO)
+	run.gull.global_position = WALKING_GULL
+	var human := Fixtures.keep_humans(run, 1)[0]
+	human.walk(PackedVector2Array(WALKING_PATH), WALKING_START)
+	var hits: Array[Dictionary] = []
+	run.poop_landed.connect(func(hit: Dictionary) -> void: hits.append(hit))
+	await step(FLY_FRAMES)
+	Input.action_press("lock_on")
+	Input.action_press("drop_poop")
+	await step(LOCK_SETTLE_FRAMES)
+	Input.action_release("drop_poop")
+	await step(FALL_FRAMES)
+	Input.action_release("lock_on")
+	eq(hits.size(), 1, "one Poop landed")
+	if hits.size() == 1:
+		eq(Human.from_hit(hits[0]), human, "the Poop hit the walking Human")
+
+
+## The metres a steady Wind pushes a Poop thrown from the Gull down to a Human's head.
+func _wind_shift() -> float:
+	var fall := Ballistics.fall_time(WIND_LOCK_GULL.y - Human.HEAD_CENTER_Y)
+	return 0.5 * Ballistics.WIND_PUSH * LOCK_WIND.x * fall * fall
+
+
+## Holds Lock-on on a Human 20 m ahead in the Wind, nudges the aim `pixels` sideways and drops a Poop; returns what it hit.
+func _locked_drop_in_wind(pixels: float) -> Human:
+	var run := await _still_run(WIND_LOCK_GULL, 1)
+	run.wind = Wind.steady(LOCK_WIND)
+	run.humans.humans[0].position = WIND_LOCK_HUMAN
+	await _hold_lock(run)
+	eq(run.aim.locked, run.humans.humans[0], "locked")
+	run.aim.move(Vector2(pixels, 0))
+	await step(LOCK_SETTLE_FRAMES)
+	var hits: Array[Dictionary] = []
+	run.poop_landed.connect(func(hit: Dictionary) -> void: hits.append(hit))
+	run.spawn_poop(run.gull.global_position, run.aim.launch_velocity)
+	await step(FALL_FRAMES)
+	await _release_lock()
+	return Human.from_hit(hits[0]) if hits.size() == 1 else null
+
+
+func test_locked_human_can_be_hit_in_wind() -> void:
+	var nudge := -_wind_shift() / Aim.METRES_PER_PIXEL
+	ok(absf(nudge) < MAX_LOCK_NUDGE / Aim.METRES_PER_PIXEL, "the Wind shift is within the nudge limit")
+	ok(await _locked_drop_in_wind(nudge) != null, "hit after nudging against the Wind (%s px)" % nudge)
+	eq(await _locked_drop_in_wind(0.0), null, "missed without the nudge")
+
+
+func test_wind_shifts_a_locked_reticle() -> void:
+	var run := await _still_run(WIND_LOCK_GULL, 1)
+	run.humans.humans[0].position = WIND_LOCK_HUMAN
+	await _hold_lock(run)
+	eq(run.aim.locked, run.humans.humans[0], "locked")
+	var calm_x := run.aim.landing_point.x
+	run.wind = Wind.steady(LOCK_WIND)
+	await step(LOCK_SETTLE_FRAMES)
+	ok(run.aim.landing_point.x > calm_x + MIN_LOCK_WIND_SHIFT, "Wind moves the locked landing point, %s vs %s" % [run.aim.landing_point.x, calm_x])
+	await _release_lock()
+
+
+func test_lock_drops_when_target_leaves() -> void:
+	var run := await _still_run(WALKING_GULL, 1)
+	var human := run.humans.humans[0]
+	human.position = run.aim.reticle_point
+	await _hold_lock(run)
+	eq(run.aim.locked, human, "locked")
+	human.position += Vector3(LEAVE_DISTANCE, 0, 0)
+	await step(LOCK_SETTLE_FRAMES)
+	eq(run.aim.locked, null, "dropped when 100 m away")
+	await _release_lock()
+	human.position = run.aim.reticle_point
+	await _hold_lock(run)
+	eq(run.aim.locked, human, "locked again")
+	run.humans.relocated.emit(human)
+	eq(run.aim.locked, null, "dropped when relocated")
+	await _release_lock()
+
+
+func test_reticle_turns_red_while_locked() -> void:
+	var run := await _still_run(WALKING_GULL, 1)
+	var material := run.aim.reticle.mesh.material as StandardMaterial3D
+	eq(material.albedo_color, Aim.RETICLE_COLOR, "free colour")
+	run.humans.humans[0].position = run.aim.reticle_point + Vector3(NEAR_HUMAN, 0, 0)
+	await _hold_lock(run)
+	eq(material.albedo_color, Aim.LOCKED_COLOR, "locked colour")
+	await _release_lock()
+	eq(material.albedo_color, Aim.RETICLE_COLOR, "free colour again")
+
+
+func test_release_restores_the_free_aim() -> void:
+	var run := await _still_run(WALKING_GULL, 1)
+	run.aim.move(Vector2(FREE_PIXELS, 0))
+	await step(LOCK_SETTLE_FRAMES)
+	var free_offset := run.aim.offset
+	var free_reticle := run.aim.reticle_point
+	run.humans.humans[0].position = free_reticle + Vector3(NEAR_HUMAN, 0, 0)
+	await _hold_lock(run)
+	run.aim.move(Vector2(NUDGE_PIXELS, 0))
+	await step(LOCK_SETTLE_FRAMES)
+	eq(run.aim.offset, free_offset, "locked mouse moves leave the free offset alone")
+	await _release_lock()
+	near(run.aim.reticle_point, free_reticle, 0.01, "the Reticle is back where the mouse had it")
+
+
+func test_lock_nudge_is_limited() -> void:
+	var run := await _still_run(WALKING_GULL, 1)
+	run.humans.humans[0].position = run.aim.reticle_point + Vector3(NEAR_HUMAN, 0, 0)
+	await _hold_lock(run)
+	eq(run.aim.lock_nudge, Vector2.ZERO, "the nudge starts at zero")
+	run.aim.move(Vector2(HUGE_PIXELS, 0))
+	ok(run.aim.lock_nudge.length() <= MAX_LOCK_NUDGE + 0.001, "nudge at most %s m, got %s" % [MAX_LOCK_NUDGE, run.aim.lock_nudge.length()])
+	ok(run.aim.lock_nudge.length() > MAX_LOCK_NUDGE - 0.001, "and reaches it")
+	await _release_lock()
+	await _hold_lock(run)
+	eq(run.aim.lock_nudge, Vector2.ZERO, "a new lock starts at zero again")
+	await _release_lock()

@@ -17,6 +17,13 @@ const RING_OUTER_RADIUS := 1.0
 ## The ring grows by this fraction of its width for each metre of Reticle error.
 const RING_GROWTH_PER_METRE := 1.0
 const RETICLE_COLOR := Color(1.0, 0.9, 0.1)
+const LOCKED_COLOR := Color(1.0, 0.1, 0.1)
+## Lock-on takes the Human nearest the Reticle if it is within this many ground metres.
+const LOCK_RANGE := 25.0
+## Lock-on lets go of a Human farther than this from the Gull, horizontally.
+const LOCK_BREAK_DISTANCE := 60.0
+## How far the mouse can move the Reticle from a locked Human's predicted position.
+const MAX_NUDGE := 20.0
 
 var gull: Gull
 var wind := Vector3.ZERO
@@ -29,10 +36,21 @@ var landing_point := Vector3.ZERO
 var reticle_point := Vector3.ZERO
 ## The mouse offset of the aim point in the Gull's frame: x to its right, y ahead.
 var offset := Vector2.ZERO
+## The Humans Lock-on can pick from; the Aim lets go of a Human that is relocated.
+var humans: HumanSpawner:
+	set(value):
+		humans = value
+		humans.relocated.connect(_on_relocated)
+## The Human Lock-on follows, or null while the aim is free.
+var locked: Human
+## While locked, the mouse offset from the Human's predicted position in the Gull's frame; starts at zero for each lock.
+var lock_nudge := Vector2.ZERO
 
 ## The ring mesh.
 var reticle := MeshInstance3D.new()
 
+var _material := StandardMaterial3D.new()
+var _lock_held := false
 var _error_rates := Vector2.ONE
 var _error_phases := Vector2.ZERO
 var _time := 0.0
@@ -46,10 +64,9 @@ func _ready() -> void:
 	var mesh := TorusMesh.new()
 	mesh.inner_radius = RING_INNER_RADIUS
 	mesh.outer_radius = RING_OUTER_RADIUS
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = RETICLE_COLOR
-	mesh.material = material
+	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_material.albedo_color = RETICLE_COLOR
+	mesh.material = _material
 	reticle.mesh = mesh
 	add_child(reticle)
 	visible = false
@@ -63,8 +80,13 @@ func reseed(error_seed: int) -> void:
 	_error_phases = Vector2(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
 
 
+## Moves the aim point; while locked it moves the nudge from the Human instead and leaves the free-aim `offset` as it was.
 func move(mouse_pixels: Vector2) -> void:
-	offset = (offset + Vector2(mouse_pixels.x, -mouse_pixels.y) * METRES_PER_PIXEL).limit_length(reach())
+	var metres := Vector2(mouse_pixels.x, -mouse_pixels.y) * METRES_PER_PIXEL
+	if locked != null:
+		lock_nudge = (lock_nudge + metres).limit_length(MAX_NUDGE)
+	else:
+		offset = (offset + metres).limit_length(reach())
 
 
 ## How far from the no-throw landing point a throw from the Gull's height can reach, at most `MAX_OFFSET`.
@@ -75,12 +97,19 @@ func reach() -> float:
 ## Recomputes everything from the Gull and Wind as they are now; call once per physics frame.
 func refresh(delta: float) -> void:
 	_time += delta
+	_update_lock()
 	offset = offset.limit_length(reach())
 	var start := gull.global_position
 	var level_velocity := Vector3(gull.velocity.x, 0.0, gull.velocity.z)
 	var ahead := Vector3(-gull.global_basis.z.x, 0.0, -gull.global_basis.z.z).normalized()
 	var right := ahead.cross(Vector3.UP)
-	var target := Ballistics.landing_point(start, level_velocity, Vector3.ZERO) + right * offset.x + ahead * offset.y
+	var target: Vector3
+	if locked != null:
+		# The Wind is left out on purpose: the player corrects it with the mouse.
+		var head := locked.global_position + Vector3.UP * Human.HEAD_CENTER_Y
+		target = head + locked.velocity * Ballistics.fall_time(start.y - head.y) + right * lock_nudge.x + ahead * lock_nudge.y
+	else:
+		target = Ballistics.landing_point(start, level_velocity, Vector3.ZERO) + right * offset.x + ahead * offset.y
 	launch_velocity = Ballistics.launch_velocity(start, target, gull.velocity)
 	var scan_time := Ballistics.fall_time(start.y) + SCAN_MARGIN
 	var hit := Ballistics.first_hit(get_world_3d().direct_space_state, start, launch_velocity, wind, Poop.HIT_MASK, scan_time)
@@ -88,9 +117,39 @@ func refresh(delta: float) -> void:
 	var normal: Vector3 = hit.get("normal", Vector3.ZERO)
 	var error := Vector3(sin(_time * _error_rates.x + _error_phases.x), 0.0, sin(_time * _error_rates.y + _error_phases.y)).limit_length(1.0)
 	reticle_point = landing_point + error * difficulty.reticle_error
+	_material.albedo_color = LOCKED_COLOR if locked != null else RETICLE_COLOR
 	var ring_scale := 1.0 + difficulty.reticle_error * RING_GROWTH_PER_METRE
 	var ring_basis := Splat.facing(normal)
 	reticle.global_transform = Transform3D(ring_basis.scaled_local(Vector3(ring_scale, 1.0, ring_scale)), reticle_point + ring_basis.y * RETICLE_LIFT)
 	if not visible:
 		visible = true
 		reticle.reset_physics_interpolation()
+
+
+## Locks the Human nearest the Reticle when `lock_on` is pressed, and lets go on release or when it is too far from the Gull.
+func _update_lock() -> void:
+	var held := Input.is_action_pressed("lock_on")
+	if held and not _lock_held:
+		_lock(humans.nearest(reticle_point, LOCK_RANGE))
+	elif not held:
+		_lock(null)
+	_lock_held = held
+	if locked != null and not _is_in_reach(locked):
+		_lock(null)
+
+
+func _is_in_reach(human: Human) -> bool:
+	if not is_instance_valid(human):
+		return false
+	var apart := human.global_position - gull.global_position
+	return Vector2(apart.x, apart.z).length() <= LOCK_BREAK_DISTANCE
+
+
+func _lock(human: Human) -> void:
+	locked = human
+	lock_nudge = Vector2.ZERO
+
+
+func _on_relocated(human: Human) -> void:
+	if human == locked:
+		_lock(null)
