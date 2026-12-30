@@ -52,7 +52,7 @@ func _check_outward(builder: MapBuilder, label: String) -> void:
 				var centre := (v[i] + v[i + 1] + v[i + 2]) / 3.0
 				var away := Vector3(centre.x - 35.0, 0, centre.z - 35.0)
 				ok(away.dot(n[i]) > 0.0, "%s: wall normal %d points away from the centre" % [label, i / 3])
-	ok(triangles >= 10, "%s: roof and walls exist (%d triangles)" % [label, triangles])
+	eq(triangles, 10, "%s: 2 roof + 8 wall triangles" % label)
 
 
 func test_faces_point_outward() -> void:
@@ -75,3 +75,37 @@ func test_uptown_builds() -> void:
 	var counts: Dictionary = (await _build(map))[1]
 	eq(counts.buildings, 4630, "buildings")
 	eq(counts.triangulation_failures, 0, "triangulation failures")
+
+
+func _triangles(parent: Node) -> int:
+	var total := 0
+	for chunk in parent.get_children():
+		total += (chunk as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
+	return total
+
+
+func test_sidewalk_kind_roads_are_drawn_once() -> void:
+	var map := Fixtures.small_map()
+	map.roads.append({"kind": "footway", "width": 2.5, "points": PackedVector2Array([Vector2(-50, 0), Vector2(50, 0)])})
+	var result := await _build(map)
+	eq(result[1].roads, 1, "footway road is not a road")
+	eq(_triangles(result[0].get_node("Surfaces")), 8, "park, water, road and sidewalk quads only")
+
+
+func test_build_yields_while_emitting() -> void:
+	var builder := MapBuilder.new()
+	add(builder)
+	builder.frame_budget_usec = 0
+	await builder.build(Fixtures.small_map())
+	var chunks := builder.get_node("Buildings").get_child_count() + builder.get_node("Surfaces").get_child_count()
+	# 5 items in the loops, then one yield per emitted chunk.
+	eq(builder.yields, 5 + chunks, "yields")
+
+
+func test_second_build_replaces_the_first() -> void:
+	var builder := MapBuilder.new()
+	add(builder)
+	await builder.build(Fixtures.small_map())
+	await builder.build(Fixtures.small_map())
+	eq(builder.get_child_count(), 3, "Ground, Buildings, Surfaces only")
+	ok(builder.has_node("Buildings") and builder.has_node("Surfaces"), "names are not auto-renamed")

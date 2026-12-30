@@ -3,7 +3,6 @@ extends Node3D
 ## Turns MapData into chunked meshes and collision (ADR-0002). Flat shaded with vertex colours.
 
 const CHUNK := 250.0
-const FRAME_BUDGET_USEC := 8000
 const PARK_Y := 0.05
 const WATER_Y := 0.10
 const ROAD_Y := 0.15
@@ -11,8 +10,6 @@ const SIDEWALK_Y := 0.17
 const SIDEWALK_WIDTH := 2.5
 const ROAD_OVERLAP := 0.3
 const GROUND_MARGIN := 200.0
-## Road kinds the Bake also copies to `sidewalks`; those are drawn once, from `sidewalks`.
-const SIDEWALK_KINDS: Array[String] = ["footway", "path", "pedestrian", "living_street"]
 const PALETTE: Array[Color] = [
 	Color("a8553f"), Color("c27c5a"), Color("d9b98a"), Color("e8c4c4"), Color("b5cfd9"), Color("cfd9a8"),
 ]
@@ -23,6 +20,10 @@ const SIDEWALK_COLOR := Color("b8b4a8")
 const GROUND_COLOR := Color("8c9a7a")
 
 var _material: StandardMaterial3D
+## Yield to the next frame when this many microseconds passed since the last yield.
+var frame_budget_usec := 8000
+## How many times build() has yielded; tests read it.
+var yields := 0
 var _last_yield := 0
 
 
@@ -30,8 +31,11 @@ var _last_yield := 0
 func build(map: MapData) -> Dictionary:
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
+	_material.vertex_color_is_srgb = true
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	yields = 0
 	for old in get_children():
+		remove_child(old)
 		old.queue_free()
 	_add_ground(map.bounds)
 	var buildings := Node3D.new()
@@ -64,7 +68,7 @@ func build(map: MapData) -> Dictionary:
 			counts.triangulation_failures += 1
 		await _maybe_yield()
 	for road in map.roads:
-		if road.kind in SIDEWALK_KINDS:
+		if road.kind in OsmBake.SIDEWALK_KINDS:  # drawn from `sidewalks` instead
 			continue
 		_add_line(flat, road.points, road.width, ROAD_Y, ROAD_COLOR)
 		counts.roads += 1
@@ -72,13 +76,14 @@ func build(map: MapData) -> Dictionary:
 	for line in map.sidewalks:
 		_add_line(flat, line, SIDEWALK_WIDTH, SIDEWALK_Y, SIDEWALK_COLOR)
 		await _maybe_yield()
-	_emit(buildings, solid, true)
-	_emit(surfaces, flat, false)
+	await _emit(buildings, solid, true)
+	await _emit(surfaces, flat, false)
 	return counts
 
 
 func _maybe_yield() -> void:
-	if Time.get_ticks_usec() - _last_yield > FRAME_BUDGET_USEC:
+	if Time.get_ticks_usec() - _last_yield >= frame_budget_usec:
+		yields += 1
 		await get_tree().process_frame
 		_last_yield = Time.get_ticks_usec()
 
@@ -213,6 +218,7 @@ func _add_line(store: Dictionary, points: PackedVector2Array, width: float, y: f
 		_tri(chunk, v0, v2, v3, Vector3.UP, color)
 
 
+## A coroutine: mesh and collision creation is the costly part, so it yields per chunk.
 func _emit(parent: Node3D, store: Dictionary, collide: bool) -> void:
 	for key in store:
 		var chunk: Dictionary = store[key]
@@ -237,3 +243,4 @@ func _emit(parent: Node3D, store: Dictionary, collide: bool) -> void:
 			shape.shape = concave
 			body.add_child(shape)
 			instance.add_child(body)
+		await _maybe_yield()
