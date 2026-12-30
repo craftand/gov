@@ -436,7 +436,7 @@ git commit -m "feat(run): show Saint John uptown"
 |---|---|
 | `test_gull_flies_forward` | 60 frames move it 14 m toward -z (tolerance 0.5) |
 | `test_gull_steers` | `fly_right` for 30 frames ends with x above the start and `fly_left` with x below; `fly_up` raises y and `fly_down` lowers it |
-| `test_wind_pushes_gull` | steady (8, 0, 0) for 60 frames drifts x by 3.2 (tolerance 0.3) |
+| `test_wind_pushes_gull` | steady (8, 0, 0) for 60 frames drifts x by 6.4 (tolerance 0.3) |
 | `test_wind_changes` | over 60 simulated seconds `wind.current` always has y = 0 and length ≤ 8, and takes at least 3 directions more than 30° apart |
 | `test_wind_repeats_for_a_seed` | two Runs with seed 7 have the same `wind.current` after 600 frames |
 | `test_gull_stays_in_bounds` | after 60 s flying straight, its x and z are inside `map.bounds`; holding `fly_up` for 10 s ends at y 45, holding `fly_down` for 10 s ends at y 4 (tolerance 0.1) |
@@ -444,7 +444,7 @@ git commit -m "feat(run): show Saint John uptown"
 
 - [ ] **Step 2: Run and see them fail.** Run: `mise run test run`. Expected: exit 1.
 - [ ] **Step 3: Implement.**
-  - Gull: start at (0, 30, 0). `velocity` = heading × speed + climb + `wind * 0.4`, then `move_and_slide()`. Clamp y to 4..45 (`const CEILING := 45.0`) and x, z to `bounds`. Bank up to 35° when turning (visual child only).
+  - Gull: start at (0, 30, 0). `velocity` = heading × speed + climb + `wind * 0.8`, then `move_and_slide()`. Clamp y to 4..45 (`const CEILING := 45.0`) and x, z to `bounds`. Bank up to 35° when turning (visual child only).
   - Build the look from primitives in `gull.tscn`: white capsule body, sphere head, orange cone beak, two grey box wings that flap with a sine in code.
   - Wind: pick a new random direction and a strength of 0–8 m/s every 6–12 s, and move `current` toward it at 2 m/s per second. Use its own `RandomNumberGenerator`.
   - Run: create `Wind` from `run_seed` in `begin`; each physics frame while `playing`, advance it and copy `current` to `gull.wind`.

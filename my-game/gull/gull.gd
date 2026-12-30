@@ -5,7 +5,7 @@ extends CharacterBody3D
 const MAX_ALTITUDE := 45.0
 const MIN_ALTITUDE := 4.0
 ## Share of the Wind speed that pushes the Gull.
-const WIND_PUSH := 0.4
+const WIND_PUSH := 0.8
 const MAX_BANK_DEG := 35.0
 const BANK_RATE := 6.0
 const FLAP_HZ := 2.0

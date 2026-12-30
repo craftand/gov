@@ -15,6 +15,8 @@ const EDGE_TOLERANCE := 0.01
 const DISTANCE_TOLERANCE := 0.5
 const DRIFT_TOLERANCE := 0.3
 const ALTITUDE_TOLERANCE := 0.1
+const ANGLE_TOLERANCE := 0.001
+const ALPHA_TOLERANCE := 0.001
 ## Long enough to cross the 200 m test Map at any heading (14 m/s) and sit on the edge.
 const EDGE_FLIGHT_SECONDS := 20
 ## Yaw that sends the Gull toward -z, +z, +x and -x.
@@ -164,3 +166,29 @@ func test_camera_follows_gull() -> void:
 	var offset := camera.global_position - run.gull.global_position
 	ok(offset.length() >= CAMERA_MIN_DISTANCE and offset.length() <= CAMERA_MAX_DISTANCE, "camera 6-16 m from the Gull, got %s" % offset.length())
 	ok(offset.dot(-run.gull.global_basis.z) < 0.0, "camera is behind the Gull")
+
+
+func test_wind_hud_text() -> void:
+	eq(WindHud.label_text(5.24), "Wind 5.2 m/s", "label rounds to one decimal")
+	eq(WindHud.label_text(0.0), "Wind 0.0 m/s", "label at calm")
+
+
+func test_wind_hud_angle_is_relative_to_heading() -> void:
+	near(angle_difference(WindHud.relative_angle(Vector3(1, 0, 0), 0.0), PI / 2.0), 0.0, ANGLE_TOLERANCE, "+x wind, facing -z: right")
+	near(angle_difference(WindHud.relative_angle(Vector3(0, 0, -1), 0.0), 0.0), 0.0, ANGLE_TOLERANCE, "-z wind, facing -z: tailwind")
+	near(angle_difference(WindHud.relative_angle(Vector3(0, 0, 1), 0.0), PI), 0.0, ANGLE_TOLERANCE, "+z wind, facing -z: headwind")
+	near(angle_difference(WindHud.relative_angle(Vector3(1, 0, 0), PI / 2.0), PI), 0.0, ANGLE_TOLERANCE, "+x wind, facing -x: headwind")
+	near(angle_difference(WindHud.relative_angle(Vector3(1, 0, 0), -PI / 2.0), 0.0), 0.0, ANGLE_TOLERANCE, "+x wind, facing +x: tailwind")
+
+
+func test_wind_hud_follows_run_and_dims_when_calm() -> void:
+	var run := await Fixtures.start_run(self)
+	var hud: WindHud = run.get_node("WindHud")
+	run.wind = Wind.steady(Vector3(4, 0, 0))
+	await step(2)
+	eq(hud._label.text, "Wind 4.0 m/s", "hud shows wind speed")
+	near(hud._arrow.rotation, PI / 2.0, ANGLE_TOLERANCE, "hud arrow points right")
+	near(hud._root.modulate.a, 1.0, ALPHA_TOLERANCE, "hud opaque in wind")
+	run.wind = Wind.steady(Vector3.ZERO)
+	await step(2)
+	near(hud._root.modulate.a, WindHud.CALM_ALPHA, ALPHA_TOLERANCE, "hud dimmed when calm")

@@ -13,6 +13,7 @@ var max_build_frame_ms := 0.0
 var _building := false
 
 @onready var _builder: MapBuilder = $MapBuilder
+@onready var _wind_hud: WindHud = $WindHud
 
 
 func _ready() -> void:
@@ -48,3 +49,4 @@ func _physics_process(delta: float) -> void:
 	if playing:
 		wind.advance(delta)
 		gull.wind = wind.current
+		_wind_hud.show_wind(wind.current, gull.rotation.y)
