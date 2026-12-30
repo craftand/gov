@@ -12,11 +12,21 @@ const ZONE_LAYER := 4
 const ZONE_META := &"zone"
 const NO_ZONE := -1
 
-## A Hit squashes the Human for `REACT_IN` seconds, then lets it spring back over `REACT_OUT`.
-const REACT_SQUASH := Vector3(1.2, 0.75, 1.2)
-const REACT_IN := 0.08
-const REACT_OUT := 0.22
-const REACT_FRAMES := 18
+## A Hit stops the Human for `HIT_PAUSE` seconds. In that time it hops (up `HOP_HEIGHT`, with squash and stretch)
+## and then shakes its fist, tilting side to side `WOBBLE_CYCLES` times over `WOBBLE_TIME`.
+const HIT_PAUSE := 1.5
+const HOP_HEIGHT := 0.5
+const SQUASH := Vector3(1.3, 0.7, 1.3)
+const STRETCH := Vector3(0.85, 1.25, 0.85)
+const CROUCH_TIME := 0.1
+const RISE_TIME := 0.2
+const FALL_TIME := 0.18
+const LAND_TIME := 0.1
+const WOBBLE_TIME := 0.8
+const WOBBLE_CYCLES := 3.0
+const WOBBLE_ANGLE := 0.4
+## Physics frames from a Hit until the animation is over, with a little to spare.
+const REACT_FRAMES := 80
 
 const HEAD_CENTER_Y := 2.2
 const HEAD_RADIUS := 0.4
@@ -60,6 +70,8 @@ var _heading := 1.0
 
 var _visual := Node3D.new()
 var _reaction: Tween
+## Seconds left of the pause after a Hit.
+var _stopped_for := 0.0
 var _shirt := StandardMaterial3D.new()
 var _trousers := StandardMaterial3D.new()
 var _torso_look: MeshInstance3D
@@ -91,6 +103,9 @@ func _init() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _stopped_for > 0.0:
+		_stopped_for -= delta
+		return
 	var total := _length()
 	if speed == 0.0 or total == 0.0:
 		velocity = Vector3.ZERO
@@ -113,6 +128,7 @@ func walk(path: PackedVector2Array, distance: float) -> void:
 		_cumulative.append(_cumulative[i - 1] + path[i - 1].distance_to(path[i]))
 	_along = clampf(distance, 0.0, _length())
 	_heading = 1.0
+	_stopped_for = 0.0
 	_place()
 	reset_physics_interpolation()
 
@@ -132,13 +148,35 @@ func dress(value: int, shirt := DEFAULT_SHIRT, trousers := DEFAULT_TROUSERS) -> 
 	_torso_look.visible = not coat
 
 
-## Flinches: squashes the look for a moment. The Hit Zones do not change. Runs on physics frames, so it is smoothed with the walk.
+## Reacts to a Hit: stops walking for `HIT_PAUSE` seconds (again from now if already stopped) and plays the hop and the fist-shake
+## on the look. The Hit Zones do not move. Runs on physics frames, so it is smoothed with the walk.
 func react() -> void:
+	_stopped_for = HIT_PAUSE
+	velocity = Vector3.ZERO
 	if _reaction != null:
 		_reaction.kill()
+	_visual.scale = Vector3.ONE
+	_visual.position = Vector3.ZERO
+	_visual.rotation.z = 0.0
 	_reaction = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-	_reaction.tween_property(_visual, "scale", REACT_SQUASH, REACT_IN)
-	_reaction.tween_property(_visual, "scale", Vector3.ONE, REACT_OUT).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_reaction.tween_property(_visual, "scale", SQUASH, CROUCH_TIME)
+	_reaction.tween_property(_visual, "scale", STRETCH, RISE_TIME).set_ease(Tween.EASE_OUT)
+	_reaction.parallel().tween_property(_visual, "position:y", HOP_HEIGHT, RISE_TIME).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_reaction.tween_property(_visual, "position:y", 0.0, FALL_TIME).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	_reaction.parallel().tween_property(_visual, "scale", Vector3.ONE, FALL_TIME)
+	_reaction.tween_property(_visual, "scale", SQUASH, LAND_TIME)
+	_reaction.tween_property(_visual, "scale", Vector3.ONE, LAND_TIME)
+	_reaction.tween_method(_wobble, 0.0, 1.0, WOBBLE_TIME)
+
+
+## Whether a Hit has stopped this Human and it has not yet started walking again.
+func is_stopped() -> bool:
+	return _stopped_for > 0.0
+
+
+## Tilts the look side to side; `progress` runs 0 to 1 and the shake dies down as it goes.
+func _wobble(progress: float) -> void:
+	_visual.rotation.z = WOBBLE_ANGLE * sin(progress * TAU * WOBBLE_CYCLES) * (1.0 - progress)
 
 
 ## Where a Poop that hit `zone` at world `point` should leave its mark: `{position, normal}` in world space,

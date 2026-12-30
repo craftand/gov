@@ -10,7 +10,12 @@ const FALL_FRAMES := 150
 static var expire_frames := int((Ballistics.MAX_FALL_TIME + 1.0) * FRAMES_PER_SECOND)
 const POPUP_TOLERANCE := 0.1
 const POPUP_RISE := 2.0
-const MAX_BLOB_LIFT := 0.15
+const BLOB_TRIES := 20
+const MAX_BLOB_HEIGHT := 0.08
+const MIN_BLOB_HEIGHT := 0.01
+const MIN_HOP := 0.4
+const MIN_TILT := 0.15
+const RELOCATION_GULL_X := 400.0
 ## Where the Hit Zone tests stand a Human: off the sidewalks and away from the building.
 const ZONE_SPOT := Vector3(0, 0, 60)
 const WALK_SECONDS := 60
@@ -536,25 +541,145 @@ func test_surface_of_projects_onto_the_zone() -> void:
 	near(human.surface_of(Human.Zone.HEAD, Vector3(0, Human.HEAD_CENTER_Y, 0.1)).position.z, Human.HAT_HEAD_RADIUS, 0.001, "a hat shrinks the surface")
 
 
-func test_hit_leaves_a_small_blob_on_the_zone() -> void:
+## The lowest and highest heights (metres, along `normal`) of any part of `splat` over the surface at `point`.
+func _heights(splat: Splat, point: Vector3, normal: Vector3) -> Vector2:
+	var low := INF
+	var high := -INF
+	for node in splat.find_children("*", "MeshInstance3D", true, false):
+		var box: AABB = node.mesh.get_aabb()
+		for corner in 8:
+			var height: float = (node.global_transform * box.get_endpoint(corner) - point).dot(normal)
+			low = minf(low, height)
+			high = maxf(high, height)
+	return Vector2(low, high)
+
+
+func test_blob_hugs_the_surface() -> void:
+	var parent: Node3D = add(Node3D.new())
+	for normal in [Vector3.UP, Vector3.RIGHT, Vector3(0.6, 0.8, 0).normalized(), Vector3.DOWN]:
+		for i in BLOB_TRIES:
+			var point := Vector3(1, 2, 3)
+			var splat := Splat.place_blob(parent, point, normal)
+			var heights := _heights(splat, point, normal)
+			ok(heights.y <= MAX_BLOB_HEIGHT + 0.001, "no part above %s m, got %s on %s" % [MAX_BLOB_HEIGHT, heights.y, normal])
+			ok(heights.y >= MIN_BLOB_HEIGHT, "still visible, top at %s on %s" % [heights.y, normal])
+			ok(heights.x < 0.0, "sunk into the surface, bottom at %s on %s" % [heights.x, normal])
+			splat.free()
+
+
+func test_blob_is_two_tone_with_a_drip_on_sides() -> void:
+	var parent: Node3D = add(Node3D.new())
+	var top := Splat.place_blob(parent, Vector3.ZERO, Vector3.UP)
+	var colors := {}
+	for node in top.find_children("*", "MeshInstance3D", true, false):
+		colors[(node.mesh.material as StandardMaterial3D).albedo_color] = true
+	ok(colors.size() >= 2, "an outer and a core colour, got %d" % colors.size())
+	ok(top.get_node_or_null("Drip") == null, "no drip on a top face")
+	var side := Splat.place_blob(parent, Vector3.ZERO, Vector3.RIGHT)
+	var drip: MeshInstance3D = side.get_node_or_null("Drip")
+	ok(drip != null, "a drip on a side face")
+	if drip != null:
+		var low := drip.global_transform * drip.mesh.get_aabb().get_center()
+		ok(low.y < -0.03, "the drip runs down, centre y %s" % low.y)
+
+
+func test_hit_leaves_a_blob_on_the_zone() -> void:
 	var hit := await _drop_on(0.0, Human.Protection.NONE)
 	var human := Human.from_hit(hit)
 	var splat: Splat = tree.get_nodes_in_group(Splat.GROUP)[0]
 	var centre := human.global_position + Vector3(0, Human.HEAD_CENTER_Y, 0)
-	var distance := splat.global_position.distance_to(centre)
-	ok(distance >= Human.HEAD_RADIUS - 0.001 and distance <= Human.HEAD_RADIUS + MAX_BLOB_LIFT, "on the head surface, %s from its centre" % distance)
-	var width := splat.global_basis.get_scale().x * splat.mesh.get_aabb().size.x
-	ok(width >= 0.2 - 0.001 and width <= 0.35 + 0.001, "small, width %s" % width)
+	near(splat.global_position.distance_to(centre), Human.HEAD_RADIUS, 0.001, "on the head surface")
+	ok(splat.global_basis.y.dot((splat.global_position - centre).normalized()) > 0.99, "lying along the sphere normal")
 
 
 func test_hit_flinches_the_human() -> void:
 	var human := add(Human.new()) as Human
 	var visual: Node3D = human.get_node("Visual")
 	human.react()
-	await step(Human.REACT_FRAMES / 4)
-	ok(visual.scale.y < 1.0, "squashed, y %s" % visual.scale.y)
-	await step(Human.REACT_FRAMES * 2)
-	eq(visual.scale, Vector3.ONE, "back to normal")
+	var squashed := false
+	var highest := 0.0
+	var tilted := 0.0
+	for frame in Human.REACT_FRAMES + SETTLE_FRAMES:
+		await step(1)
+		squashed = squashed or visual.scale.y < 0.9
+		highest = maxf(highest, visual.position.y)
+		tilted = maxf(tilted, absf(visual.rotation.z))
+	ok(squashed, "squashed")
+	ok(highest >= MIN_HOP, "hopped, highest %s" % highest)
+	ok(tilted >= MIN_TILT, "shook side to side, tilt %s" % tilted)
+	eq(visual.scale, Vector3.ONE, "scale back to normal")
+	near(visual.position.y, 0.0, 0.001, "back on the ground")
+	near(visual.rotation.z, 0.0, 0.001, "upright again")
+
+
+func _walker() -> Human:
+	var human := add(Human.new()) as Human
+	human.walk(PackedVector2Array([Vector2(0, 0), Vector2(100, 0)]), 10.0)
+	human.speed = 1.4
+	return human
+
+
+func test_hit_stops_the_human_for_a_while() -> void:
+	var human := _walker()
+	await step(2)
+	ok(human.velocity.length() > 1.0, "walking")
+	human.react()
+	eq(human.velocity, Vector3.ZERO, "velocity reads zero at once")
+	var stopped_at := human.position
+	await step(int(Human.HIT_PAUSE * FRAMES_PER_SECOND) - SETTLE_FRAMES)
+	eq(human.velocity, Vector3.ZERO, "still zero")
+	eq(human.position, stopped_at, "has not moved")
+	ok(human.is_stopped(), "stopped")
+	await step(SETTLE_FRAMES * 2)
+	ok(not human.is_stopped(), "walking again")
+	ok(human.velocity.length() > 1.0, "velocity is back")
+	ok(human.position.x > stopped_at.x, "moving on")
+
+
+func test_a_second_hit_restarts_the_pause() -> void:
+	var human := _walker()
+	human.react()
+	await step(int(Human.HIT_PAUSE * FRAMES_PER_SECOND * 0.6))
+	human.react()
+	await step(int(Human.HIT_PAUSE * FRAMES_PER_SECOND * 0.6))
+	ok(human.is_stopped(), "still stopped 1.2 x the pause after the first hit")
+	await step(int(Human.HIT_PAUSE * FRAMES_PER_SECOND * 0.6))
+	ok(not human.is_stopped(), "walking after the second pause ran out")
+
+
+func test_a_stopped_human_still_relocates() -> void:
+	var run := await Fixtures.start_run(self, 1, Difficulty.easy(), _map_with([through_path]))
+	run.gull.set_physics_process(false)
+	var human := Fixtures.keep_humans(run, 1)[0]
+	human.react()
+	ok(human.is_stopped(), "stopped")
+	var moved := [0]
+	run.humans.relocated.connect(func(_human: Human) -> void: moved[0] += 1)
+	run.gull.global_position = Vector3(RELOCATION_GULL_X, 30, through_path[0].y)
+	await step(SETTLE_FRAMES)
+	eq(moved[0], 1, "relocated while stopped")
+	ok(not human.is_stopped(), "a relocated Human walks")
+
+
+func test_locked_poop_hits_a_stopped_human() -> void:
+	var run := await Fixtures.start_run(self)
+	run.wind = Wind.steady(Vector3.ZERO)
+	run.gull.global_position = WALKING_GULL
+	var human := Fixtures.keep_humans(run, 1)[0]
+	human.walk(walking_path, WALKING_START)
+	var hits: Array[Dictionary] = []
+	run.poop_landed.connect(func(hit: Dictionary) -> void: hits.append(hit))
+	await step(FLY_FRAMES)
+	human.react()
+	Input.action_press("lock_on")
+	Input.action_press("drop_poop")
+	await step(LOCK_SETTLE_FRAMES)
+	Input.action_release("drop_poop")
+	await step(FALL_FRAMES)
+	Input.action_release("lock_on")
+	eq(hits.size(), 1, "one Poop landed")
+	if hits.size() == 1:
+		eq(Human.from_hit(hits[0]), human, "aimed at where the stopped Human stands, not ahead of it")
 
 
 func test_hit_puffs_and_the_human_speaks() -> void:
@@ -566,15 +691,17 @@ func test_hit_puffs_and_the_human_speaks() -> void:
 	var seen := {}
 	run.poop_landed.connect(func(_hit: Dictionary) -> void:
 		seen.puffs = tree.get_nodes_in_group(HitPuff.GROUP).size()
+		seen.rings = tree.get_nodes_in_group(HitRing.GROUP).size()
 		seen.bubbles = human.get_children().filter(func(child: Node) -> bool: return child is SpeechBubble))
 	run.spawn_poop(ZONE_SPOT + Vector3(0, DROP_HEIGHT, 0), Vector3.ZERO)
 	for frame in DROP_FRAMES:
 		if seen.has("puffs"):
 			break
 		await step(1)
-	await step(Human.REACT_FRAMES / 4)
-	ok(human.get_node("Visual").scale.y < 1.0, "the Human flinched when hit")
+	await step(SETTLE_FRAMES / 20)
+	ok(human.get_node("Visual").scale.y < 1.0 and human.is_stopped(), "the Human flinched and stopped when hit")
 	eq(seen.get("puffs"), 1, "one puff")
+	eq(seen.get("rings"), 1, "one hit ring")
 	var bubbles: Array = seen.get("bubbles", [])
 	eq(bubbles.size(), 1, "one speech bubble on the Human")
 	if bubbles.size() == 1:
@@ -607,3 +734,19 @@ func test_hud_pulses_when_score_and_combo_grow() -> void:
 	hud.refresh(run)
 	await step(2)
 	eq(score.scale, Vector2.ONE, "no pulse when nothing grew")
+
+
+func test_hit_flashes_a_ring_at_the_feet() -> void:
+	var parent: Node3D = add(Node3D.new())
+	var ring := HitRing.flash(parent, Vector3(4, 0, 5))
+	ok(ring.is_in_group(HitRing.GROUP), "in its group")
+	near(ring.global_position.x, 4.0, 0.001, "at the feet")
+	ok(ring.global_position.y > 0.17, "clear of the sidewalk mesh, y %s" % ring.global_position.y)
+	var material := ring.material_override as StandardMaterial3D
+	eq(material.shading_mode, BaseMaterial3D.SHADING_MODE_UNSHADED, "unshaded")
+	var start_scale := ring.scale.x
+	await step(int(HitRing.LIFETIME * FRAMES_PER_SECOND / 2.0))
+	ok(ring.scale.x > start_scale * 1.5, "expanding, %s" % ring.scale.x)
+	ok(material.albedo_color.a < 1.0, "fading")
+	await step(int(HitRing.LIFETIME * FRAMES_PER_SECOND / 2.0) + SETTLE_FRAMES)
+	ok(not is_instance_valid(ring), "gone")

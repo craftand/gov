@@ -108,6 +108,7 @@ func _on_poop_landed(hit: Dictionary) -> void:
 		Splat.place_blob(human, surface.position, surface.normal)
 		human.react()
 		HitPuff.burst(self, surface.position, surface.normal)
+		HitRing.flash(self, human.global_position)
 		SpeechBubble.say(human)
 		ScorePopup.show_points(self, hit.position, earned, zone)
 	else:

@@ -1,10 +1,11 @@
 class_name SpeechBubble
 extends Label3D
-## A short complaint above a Human that was hit; fades and frees itself after `LIFETIME` seconds.
+## A short complaint above a Human that was hit; rises a little, fades and frees itself after `LIFETIME` seconds.
 
-const LIFETIME := 1.0
+const LIFETIME := 1.6
 const HEIGHT := 3.0
-const FONT_SIZE := 48
+const RISE := 0.6
+const FONT_SIZE := 80
 const LINES: Array[String] = ["Ugh!", "Seriously?!", "My hat!", "Gull!!"]
 
 
@@ -19,7 +20,8 @@ static func say(human: Human) -> SpeechBubble:
 	HudStyle.style_world_label(bubble, FONT_SIZE)
 	bubble.position.y = HEIGHT
 	human.add_child(bubble)
-	var tween := bubble.create_tween()
-	tween.tween_property(bubble, "modulate:a", 0.0, LIFETIME)
-	tween.tween_callback(bubble.queue_free)
+	var tween := bubble.create_tween().set_parallel()
+	tween.tween_property(bubble, "position:y", HEIGHT + RISE, LIFETIME)
+	tween.tween_property(bubble, "modulate:a", 0.0, LIFETIME).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(bubble.queue_free)
 	return bubble

@@ -3,13 +3,13 @@ extends CPUParticles3D
 ## A one-shot puff of small white droplets where a Poop hit; frees itself.
 
 const GROUP := "puffs"
-const LIFETIME := 0.6
-const DROPLETS := 14
-const DROPLET_RADIUS := 0.04
+const LIFETIME := 1.0
+const DROPLETS := 28
+const DROPLET_RADIUS := 0.07
 const SPREAD_DEGREES := 55.0
-const MIN_SPEED := 1.5
-const MAX_SPEED := 3.5
-const GRAVITY := Vector3(0, -9.0, 0)
+const MIN_SPEED := 2.0
+const MAX_SPEED := 5.0
+const GRAVITY := Vector3(0, -6.0, 0)
 const COLOR := Color(0.95, 0.95, 0.97)
 
 static var _shared_mesh: SphereMesh
