@@ -2,8 +2,8 @@ class_name Gull
 extends CharacterBody3D
 ## The player's seagull: flies forward, steers with the fly_* actions and is pushed by Wind.
 
-const CEILING := 45.0
-const FLOOR := 4.0
+const MAX_ALTITUDE := 45.0
+const MIN_ALTITUDE := 4.0
 ## Share of the Wind speed that pushes the Gull.
 const WIND_PUSH := 0.4
 const MAX_BANK_DEG := 35.0
@@ -37,17 +37,15 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	var clamped := Vector3(
 		clampf(position.x, bounds.position.x, bounds.end.x),
-		clampf(position.y, FLOOR, CEILING),
+		clampf(position.y, MIN_ALTITUDE, MAX_ALTITUDE),
 		clampf(position.z, bounds.position.y, bounds.end.y),
 	)
+	# Zero the clamped axes so `velocity` stays the real velocity; consumers read it after move_and_slide.
 	for axis in 3:
 		if clamped[axis] != position[axis]:
 			velocity[axis] = 0.0
 	position = clamped
 	_visual.rotation.z = lerpf(_visual.rotation.z, -turn * deg_to_rad(MAX_BANK_DEG), BANK_RATE * delta)
-
-
-func _process(delta: float) -> void:
 	_flap_time += delta
 	var angle := sin(_flap_time * TAU * FLAP_HZ) * deg_to_rad(FLAP_AMPLITUDE_DEG)
 	_wing_right.rotation.z = angle

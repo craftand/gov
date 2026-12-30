@@ -5,6 +5,8 @@ extends Node
 const MAP_PATH := "res://maps/saint_john_uptown.json"
 
 var run: Run
+## Focus was lost while the Run was still loading; pause once it starts.
+var _pause_on_start := false
 
 @onready var _loading: Label = $Loading
 @onready var _loading_text: String = _loading.text
@@ -12,18 +14,20 @@ var run: Run
 
 
 func _ready() -> void:
-	Controls.register()
 	start_run()
 
 
 func _input(event: InputEvent) -> void:
-	if run != null and event.is_action_pressed("pause"):
+	if run != null and run.playing and event.is_action_pressed("pause"):
 		set_paused(not get_tree().paused)
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and run != null and run.playing:
-		set_paused(true)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and run != null:
+		if run.playing:
+			set_paused(true)
+		else:
+			_pause_on_start = true
 
 
 ## Pausing freezes the Run, shows the label and frees the mouse; resuming captures it again.
@@ -47,6 +51,7 @@ func start_with(map: MapData) -> void:
 		remove_child(run)
 		run.queue_free()
 		run = null
+	_pause_on_start = false
 	var problem := load_problem(map)
 	_loading.text = _loading_text if problem.is_empty() else problem
 	_loading.show()
@@ -60,7 +65,8 @@ func start_with(map: MapData) -> void:
 
 func _on_run_started() -> void:
 	_loading.hide()
-	_update_mouse()
+	set_paused(_pause_on_start)
+	_pause_on_start = false
 
 
 func _update_mouse() -> void:

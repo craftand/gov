@@ -15,7 +15,7 @@ var target: Node3D:
 		_follow(1.0)
 
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	_follow(1.0 - exp(-FOLLOW_RATE * delta))
 
 

@@ -34,11 +34,16 @@ func test_missing_map_shows_error_and_starts_no_run() -> void:
 
 func _start_main() -> Main:
 	var main: Main = add(load("res://main/main.tscn").instantiate())
+	await _wait_playing(main)
+	ok(main.run != null and main.run.playing, "run playing within 600 frames")
+	return main
+
+
+func _wait_playing(main: Main) -> void:
 	var frames := 0
 	while (main.run == null or not main.run.playing) and frames < 600:
 		await step(1)
 		frames += 1
-	return main
 
 
 func _press_pause() -> void:
@@ -61,10 +66,43 @@ func test_pause_action_toggles() -> void:
 	tree.paused = false
 
 
+func test_pause_freezes_gull() -> void:
+	var main := await _start_main()
+	main.set_paused(true)
+	var frozen_at := main.run.gull.position
+	await step(30)
+	eq(main.run.gull.position, frozen_at, "Gull does not move while paused")
+	main.set_paused(false)
+	tree.paused = false
+
+
+func test_pause_action_ignored_while_loading() -> void:
+	var main: Main = add(load("res://main/main.tscn").instantiate())
+	await step(1)
+	ok(main.run != null and not main.run.playing, "still loading")
+	_press_pause()
+	await step(2)
+	ok(not tree.paused, "Esc does nothing while loading")
+	await _wait_playing(main)
+
+
 func test_losing_focus_pauses() -> void:
 	var main := await _start_main()
 	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	ok(tree.paused, "paused on focus out")
 	main.set_paused(false)
 	ok(not tree.paused, "set_paused(false) resumes")
+	tree.paused = false
+
+
+func test_focus_lost_while_loading_pauses_once_playing() -> void:
+	var main: Main = add(load("res://main/main.tscn").instantiate())
+	await step(1)
+	ok(main.run != null and not main.run.playing, "still loading")
+	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	ok(not tree.paused, "not paused while loading")
+	await _wait_playing(main)
+	ok(main.run.playing, "run playing within 600 frames")
+	ok(tree.paused, "paused as soon as the Run starts")
+	main.set_paused(false)
 	tree.paused = false

@@ -12,7 +12,7 @@ const ROAD_OVERLAP := 0.3
 const GROUND_MARGIN := 200.0
 ## Thickness of the ground collider; its top face sits at y 0.
 const GROUND_THICKNESS := 2.0
-## World colours are 10% darker than the first pass (user play-test of S3).
+## Muted 10% from the first pass.
 const PALETTE: Array[Color] = [
 	Color("974c39"), Color("af7051"), Color("c3a67c"), Color("d1b0b0"), Color("a3bac3"), Color("bac397"),
 ]

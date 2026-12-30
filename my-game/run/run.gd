@@ -16,13 +16,14 @@ var _building := false
 
 
 func _ready() -> void:
+	# The one place that registers actions: Main only reads them once it has a Run.
 	Controls.register()
 	gull = $Gull
 	gull.set_physics_process(false)
 	$Camera.target = gull
 
 
-## A coroutine: builds the Map, then sets `playing` and emits `started`.
+## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind only.
 func begin(map_data: MapData, run_seed: int) -> void:
 	map = map_data
 	wind = Wind.new(run_seed)

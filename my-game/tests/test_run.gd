@@ -1,12 +1,32 @@
 extends TestCase
 
 const FRAME := 1.0 / 60.0
+const FRAMES_PER_SECOND := 60
+const STEER_FRAMES := 30
+const SETTLE_FRAMES := 600
 const MIN_DIRECTION_GAP_DEG := 30.0
+## Samples this short have a meaningless direction (the Wind is still easing from rest), so they are not counted.
 const MIN_COUNTED_WIND := 0.5
 const WIND_EPSILON := 0.001
 const WIND_SEEDS := [1, 2, 3, 4, 5]
 const MIN_WIND_DIRECTIONS := 3
+const WIND_SIM_SECONDS := 60
 const EDGE_TOLERANCE := 0.01
+const DISTANCE_TOLERANCE := 0.5
+const DRIFT_TOLERANCE := 0.3
+const ALTITUDE_TOLERANCE := 0.1
+## Long enough to cross the 200 m test Map at any heading (14 m/s) and sit on the edge.
+const EDGE_FLIGHT_SECONDS := 20
+## Yaw that sends the Gull toward -z, +z, +x and -x.
+const EDGE_YAWS_DEG := [0.0, 180.0, -90.0, 90.0]
+const BUILDING_FRAMES := 180
+const BUILDING_START := Vector3(35, 6, 60)
+const BUILDING_MIN := Vector2(30, 30)
+const BUILDING_MAX := Vector2(40, 40)
+const BUILDING_HEIGHT := 12.0
+const CAMERA_MIN_DISTANCE := 6.0
+const CAMERA_MAX_DISTANCE := 16.0
+const CAMERA_FRAMES := 120
 
 
 func test_run_begins() -> void:
@@ -16,13 +36,12 @@ func test_run_begins() -> void:
 	ok(run.get_node("MapBuilder").get_node("Buildings").get_child_count() > 0, "city built")
 
 
-
 func test_gull_flies_forward() -> void:
 	var run := await Fixtures.start_run(self)
 	run.wind = Wind.steady(Vector3.ZERO)
 	var start := run.gull.position
-	await step(60)
-	near(start.z - run.gull.position.z, 14.0, 0.5, "metres flown toward -z")
+	await step(FRAMES_PER_SECOND)
+	near(start.z - run.gull.position.z, run.gull.forward_speed, DISTANCE_TOLERANCE, "metres flown toward -z")
 
 
 func test_gull_steers() -> void:
@@ -30,7 +49,7 @@ func test_gull_steers() -> void:
 	run.wind = Wind.steady(Vector3.ZERO)
 	var start := run.gull.position
 	Input.action_press("fly_right")
-	await step(30)
+	await step(STEER_FRAMES)
 	Input.action_release("fly_right")
 	ok(run.gull.position.x > start.x, "right moves +x")
 	# A second Run: turning left in the first Run would only undo its right turn.
@@ -38,34 +57,34 @@ func test_gull_steers() -> void:
 	left_run.wind = Wind.steady(Vector3.ZERO)
 	start = left_run.gull.position
 	Input.action_press("fly_left")
-	await step(30)
+	await step(STEER_FRAMES)
 	Input.action_release("fly_left")
 	ok(left_run.gull.position.x < start.x, "left moves -x")
 	start = run.gull.position
 	Input.action_press("fly_up")
-	await step(30)
+	await step(STEER_FRAMES)
 	Input.action_release("fly_up")
 	ok(run.gull.position.y > start.y, "up raises")
 	start = run.gull.position
 	Input.action_press("fly_down")
-	await step(30)
+	await step(STEER_FRAMES)
 	Input.action_release("fly_down")
 	ok(run.gull.position.y < start.y, "down lowers")
 
 
 func test_wind_pushes_gull() -> void:
 	var run := await Fixtures.start_run(self)
-	run.wind = Wind.steady(Vector3(8, 0, 0))
+	run.wind = Wind.steady(Vector3(Wind.MAX_STRENGTH, 0, 0))
 	var start_x := run.gull.position.x
-	await step(60)
-	near(run.gull.position.x - start_x, 3.2, 0.3, "wind drift")
+	await step(FRAMES_PER_SECOND)
+	near(run.gull.position.x - start_x, Wind.MAX_STRENGTH * Gull.WIND_PUSH, DRIFT_TOLERANCE, "wind drift")
 
 
 func test_wind_changes() -> void:
 	for wind_seed: int in WIND_SEEDS:
 		var wind := Wind.new(wind_seed)
 		var directions: Array[Vector3] = []
-		for i in 60 * 60:
+		for i in WIND_SIM_SECONDS * FRAMES_PER_SECOND:
 			wind.advance(FRAME)
 			eq(wind.current.y, 0.0, "seed %d: wind stays level" % wind_seed)
 			ok(wind.current.length() <= Wind.MAX_STRENGTH + WIND_EPSILON, "seed %d: wind at most max" % wind_seed)
@@ -84,7 +103,7 @@ func test_wind_repeats_for_a_seed() -> void:
 	var currents: Array[Vector3] = []
 	for i in 2:
 		var run := await Fixtures.start_run(self, 7)
-		await step(600)
+		await step(SETTLE_FRAMES)
 		currents.append(run.wind.current)
 	eq(currents[0], currents[1], "same wind for the same seed")
 
@@ -93,49 +112,55 @@ func test_wind_differs_for_another_seed() -> void:
 	var currents: Array[Vector3] = []
 	for run_seed in [7, 8]:
 		var run := await Fixtures.start_run(self, run_seed)
-		await step(600)
+		await step(SETTLE_FRAMES)
 		currents.append(run.wind.current)
 	ok(currents[0] != currents[1], "different seeds give different wind")
 
 
 func test_gull_stays_in_bounds() -> void:
-	# Heading yaw: 0 flies -z, 180 flies +z, -90 flies +x, 90 flies -x.
-	for yaw_deg in [0.0, 180.0, -90.0, 90.0]:
+	for yaw_deg: float in EDGE_YAWS_DEG:
 		var edge_run := await Fixtures.start_run(self)
 		edge_run.wind = Wind.steady(Vector3.ZERO)
 		edge_run.gull.rotation_degrees.y = yaw_deg
-		await step(60 * 20)
+		await step(EDGE_FLIGHT_SECONDS * FRAMES_PER_SECOND)
 		var at := Vector2(edge_run.gull.position.x, edge_run.gull.position.z)
 		var bounds := edge_run.map.bounds
-		ok(at.x >= bounds.position.x - EDGE_TOLERANCE and at.x <= bounds.end.x + EDGE_TOLERANCE, "x inside bounds at yaw %s" % yaw_deg)
-		ok(at.y >= bounds.position.y - EDGE_TOLERANCE and at.y <= bounds.end.y + EDGE_TOLERANCE, "z inside bounds at yaw %s" % yaw_deg)
-		ok(at.distance_to(at.clamp(bounds.position, bounds.end)) < EDGE_TOLERANCE and (absf(at.x - bounds.position.x) < EDGE_TOLERANCE or absf(at.x - bounds.end.x) < EDGE_TOLERANCE or absf(at.y - bounds.position.y) < EDGE_TOLERANCE or absf(at.y - bounds.end.y) < EDGE_TOLERANCE), "reached an edge at yaw %s" % yaw_deg)
+		ok(bounds.grow(EDGE_TOLERANCE).has_point(at), "inside bounds at yaw %s" % yaw_deg)
+		ok(_at_edge(at, bounds), "reached an edge at yaw %s" % yaw_deg)
 	var run := await Fixtures.start_run(self)
 	run.wind = Wind.steady(Vector3.ZERO)
 	Input.action_press("fly_up")
-	await step(600)
+	await step(SETTLE_FRAMES)
 	Input.action_release("fly_up")
-	near(run.gull.position.y, 45.0, 0.1, "ceiling")
+	near(run.gull.position.y, Gull.MAX_ALTITUDE, ALTITUDE_TOLERANCE, "ceiling")
 	Input.action_press("fly_down")
-	await step(600)
+	await step(SETTLE_FRAMES)
 	Input.action_release("fly_down")
-	near(run.gull.position.y, 4.0, 0.1, "floor")
+	near(run.gull.position.y, Gull.MIN_ALTITUDE, ALTITUDE_TOLERANCE, "floor")
+
+
+func _at_edge(at: Vector2, bounds: Rect2) -> bool:
+	return (
+		absf(at.x - bounds.position.x) < EDGE_TOLERANCE or absf(at.x - bounds.end.x) < EDGE_TOLERANCE
+		or absf(at.y - bounds.position.y) < EDGE_TOLERANCE or absf(at.y - bounds.end.y) < EDGE_TOLERANCE
+	)
 
 
 func test_gull_does_not_enter_buildings() -> void:
 	var run := await Fixtures.start_run(self)
 	run.wind = Wind.steady(Vector3.ZERO)
-	run.gull.position = Vector3(35, 6, 60)
-	for i in 180:
+	run.gull.position = BUILDING_START
+	for i in BUILDING_FRAMES:
 		await step(1)
 		var p := run.gull.position
-		ok(not (p.x > 30.0 and p.x < 40.0 and p.z > 30.0 and p.z < 40.0 and p.y < 12.0), "inside the building at frame %d" % i)
+		var inside := Rect2(BUILDING_MIN, BUILDING_MAX - BUILDING_MIN).has_point(Vector2(p.x, p.z)) and p.y < BUILDING_HEIGHT
+		ok(not inside, "inside the building at frame %d" % i)
 
 
 func test_camera_follows_gull() -> void:
 	var run := await Fixtures.start_run(self)
-	await step(120)
+	await step(CAMERA_FRAMES)
 	var camera: ChaseCamera = run.get_node("Camera")
 	var offset := camera.global_position - run.gull.global_position
-	ok(offset.length() >= 6.0 and offset.length() <= 16.0, "camera 6-16 m from the Gull, got %s" % offset.length())
+	ok(offset.length() >= CAMERA_MIN_DISTANCE and offset.length() <= CAMERA_MAX_DISTANCE, "camera 6-16 m from the Gull, got %s" % offset.length())
 	ok(offset.dot(-run.gull.global_basis.z) < 0.0, "camera is behind the Gull")
