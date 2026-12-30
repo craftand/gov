@@ -14,16 +14,12 @@ func _initialize() -> void:
 	var failed := 0
 	for file in _test_files(filter):
 		var script: Script = load("res://tests/" + file)
-		if script == null:
-			print("FAIL %s: script failed to load" % file)
+		var names: Array[String] = []
+		var problem := _check_script(script, names)
+		if problem != "":
+			print("FAIL %s: %s" % [file, problem])
 			failed += 1
 			continue
-		var probe: Object = script.new()
-		var names: Array[String] = []
-		for m in script.get_script_method_list():
-			if String(m.name).begins_with("test_"):
-				names.append(m.name)
-		probe = null
 		for test_name in names:
 			var test: TestCase = script.new()
 			test.tree = self
@@ -48,6 +44,32 @@ func _initialize() -> void:
 		failed += 1
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+## Returns "" when the script can be run, else the reason it cannot. Fills `names` with its test_* methods.
+## load() returns a non-null GDScript even when the file fails to parse, so a null check is not enough.
+func _check_script(script: Script, names: Array[String]) -> String:
+	if script == null or not script.can_instantiate():
+		return "script failed to load or compile"
+	if not _extends_test_case(script):
+		return "script does not extend TestCase"
+	for m in script.get_script_method_list():
+		if m.name == "_init" and m.args.size() > m.default_args.size():
+			return "script _init requires arguments, so it cannot be instantiated"
+		if String(m.name).begins_with("test_"):
+			names.append(m.name)
+	if names.is_empty():
+		return "script has no test_* methods"
+	return ""
+
+
+func _extends_test_case(script: Script) -> bool:
+	var base := script
+	while base != null:
+		if base == TestCase:
+			return true
+		base = base.get_base_script()
+	return false
 
 
 func _test_files(filter: String) -> Array[String]:

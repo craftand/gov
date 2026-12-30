@@ -21,8 +21,11 @@ func near(actual: Variant, expected: Variant, tolerance: float, label: String) -
 	var distance: float
 	if actual is float or actual is int:
 		distance = absf(float(actual) - float(expected))
+	elif (actual is Vector2 and expected is Vector2) or (actual is Vector3 and expected is Vector3):
+		distance = actual.distance_to(expected)
 	else:
-		distance = (actual as Variant).distance_to(expected)
+		failures.append("%s: near() supports numbers, Vector2 and Vector3 of matching type, got %s and %s" % [label, type_string(typeof(actual)), type_string(typeof(expected))])
+		return
 	if distance > tolerance:
 		failures.append("%s: expected %s +/- %s, got %s" % [label, str(expected), str(tolerance), str(actual)])
 

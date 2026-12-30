@@ -6,4 +6,3 @@ func test_main_scene_boots() -> void:
 	eq(path, "res://main/main.tscn", "main scene")
 	add(load(path).instantiate())
 	await step(5)
-
