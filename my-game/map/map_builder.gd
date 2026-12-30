@@ -10,6 +10,8 @@ const SIDEWALK_Y := 0.17
 const SIDEWALK_WIDTH := 2.5
 const ROAD_OVERLAP := 0.3
 const GROUND_MARGIN := 200.0
+## Thickness of the ground collider; its top face sits at y 0.
+const GROUND_THICKNESS := 2.0
 const PALETTE: Array[Color] = [
 	Color("a8553f"), Color("c27c5a"), Color("d9b98a"), Color("e8c4c4"), Color("b5cfd9"), Color("cfd9a8"),
 ]
@@ -95,9 +97,9 @@ func _add_ground(bounds: Rect2) -> void:
 	ground.collision_layer = 1
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(area.size.x, 2.0, area.size.y)
+	box.size = Vector3(area.size.x, GROUND_THICKNESS, area.size.y)
 	shape.shape = box
-	shape.position = Vector3(area.get_center().x, -1.0, area.get_center().y)
+	shape.position = Vector3(area.get_center().x, -GROUND_THICKNESS / 2.0, area.get_center().y)
 	ground.add_child(shape)
 	var plane := PlaneMesh.new()
 	plane.size = area.size
@@ -147,6 +149,11 @@ func _centre(ring: PackedVector2Array) -> Vector2:
 	return sum / ring.size()
 
 
+## Buildings take their colour from the palette by id, so a Map always looks the same.
+func _palette_color(id: int) -> Color:
+	return PALETTE[id % PALETTE.size()]
+
+
 ## Roof and walls. Returns false when the footprint cannot be triangulated.
 func _add_building(store: Dictionary, b: Dictionary) -> bool:
 	var ring := _clean(b.footprint)
@@ -158,7 +165,7 @@ func _add_building(store: Dictionary, b: Dictionary) -> bool:
 	if not Geometry2D.is_polygon_clockwise(ring):
 		ring.reverse()
 	var chunk := _chunk(store, _centre(ring))
-	var color := PALETTE[int(b.id) % PALETTE.size()]
+	var color := _palette_color(int(b.id))
 	var h: float = b.height
 	# `ring` may have been reversed after triangulating, so index through the original order.
 	var original := _clean(b.footprint)

@@ -20,8 +20,6 @@ ambient_light_color = Color(0.62, 0.68, 0.8, 1)
 ambient_light_energy = 0.35
 tonemap_mode = 3
 fog_enabled = false
-fog_light_color = Color(0.75, 0.88, 0.98, 1)
-fog_density = 0.0002
 
 [node name="Run" type="Node3D"]
 script = ExtResource("1")
@@ -31,7 +29,6 @@ script = ExtResource("2")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-50, -30, 0)
-position = Vector3(0, 100, 0)
 light_energy = 0.6
 shadow_enabled = true
 directional_shadow_max_distance = 1200.0

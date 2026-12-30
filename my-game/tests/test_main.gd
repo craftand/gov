@@ -17,3 +17,16 @@ func test_main_starts_uptown() -> void:
 	ok(main.run != null and main.run.playing, "run playing within 600 frames")
 	if main.run != null:
 		eq(main.run.map.name, "Saint John uptown", "uptown map")
+	ok(not main.get_node("Loading").visible, "Loading label hidden once the run plays")
+
+
+func test_missing_map_shows_error_and_starts_no_run() -> void:
+	ok(Main.load_problem(null) != "", "null map is a problem")
+	eq(Main.load_problem(MapData.new()), "", "a map is fine")
+	var main: Main = add(load("res://main/main.tscn").instantiate())
+	await step(1)
+	main.start_with(null)
+	ok(main.run == null, "no run without a map")
+	var label: Label = main.get_node("Loading")
+	ok(label.visible, "error label shown")
+	eq(label.text, Main.load_problem(null), "error text")
