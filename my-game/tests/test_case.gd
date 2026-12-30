@@ -26,7 +26,7 @@ func near(actual: Variant, expected: Variant, tolerance: float, label: String) -
 	else:
 		failures.append("%s: near() supports numbers, Vector2 and Vector3 of matching type, got %s and %s" % [label, type_string(typeof(actual)), type_string(typeof(expected))])
 		return
-	if distance > tolerance:
+	if not (distance <= tolerance):
 		failures.append("%s: expected %s +/- %s, got %s" % [label, str(expected), str(tolerance), str(actual)])
 
 

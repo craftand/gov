@@ -56,6 +56,8 @@ func _check_script(script: Script, names: Array[String]) -> String:
 	for m in script.get_script_method_list():
 		if m.name == "_init" and m.args.size() > m.default_args.size():
 			return "script _init requires arguments, so it cannot be instantiated"
+		if String(m.name).begins_with("test_") and m.args.size() > m.default_args.size():
+			return "test_* method requires arguments: %s" % m.name
 		if String(m.name).begins_with("test_"):
 			names.append(m.name)
 	if names.is_empty():
