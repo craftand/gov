@@ -93,6 +93,8 @@ Under `my-game/`:
 | S8 Squirters | 15 | S7 | 315 / 9 | Humans fire back |
 | S9 Run loop | 16, 17 | S8 | 410 / 11 | Menu → Run → results → restart |
 
+**S0 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 2 deferred to S1 (8f49554 fix 7ae6272) (9237c39..7ae6272) check: green @7ae6272
+
 ---
 
 ### Task 1: Project scaffold and test runner
