@@ -166,7 +166,7 @@ func test_loads_committed_map() -> void:
 		return
 	eq(map.buildings.size(), 4630, "buildings")
 	eq(map.roads.size(), 3335, "roads")
-	eq(map.sidewalks.size(), 1048, "sidewalks")
+	eq(map.sidewalks.size(), 1023, "sidewalks: 1048 less 22 traffic islands and 3 living streets")
 	eq(map.parks.size(), 433, "parks")
 	eq(map.crossings.size(), 277, "crossings")
 	near(map.bounds.position, Vector2(-2099.46, -1249.1), 0.01, "bounds origin")
@@ -219,8 +219,11 @@ func test_sidewalks() -> void:
 		_way(5, line, {"highway": "footway", "footway": "crossing"}),
 		_way(6, line, {"highway": "footway", "indoor": "yes"}),
 		_way(7, line, {"highway": "steps"}),
+		_way(8, line, {"highway": "footway", "footway": "traffic_island"}),
+		_way(9, line, {"highway": "footway", "footway": "sidewalk"}),
 	])
-	eq(data.sidewalks.size(), 4, "footway, path, pedestrian, living_street only")
+	eq(data.sidewalks.size(), 4, "footway, path, pedestrian and a footway=sidewalk only")
+	eq(data.roads.size(), 8, "the street, the crossing and the island stay in roads")
 
 
 func test_crossings() -> void:

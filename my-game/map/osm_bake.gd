@@ -17,7 +17,10 @@ const ROAD_WIDTHS := {
 	"residential": 7.0, "unclassified": 7.0, "living_street": 7.0, "service": 4.0, "track": 4.0,
 	"footway": 2.5, "cycleway": 2.5, "path": 2.5, "pedestrian": 2.5, "steps": 2.5,
 }
-const SIDEWALK_KINDS: Array[String] = ["footway", "path", "pedestrian", "living_street"]
+## Highway kinds a Human can walk on; a living_street is a road with cars, so it is not one.
+const SIDEWALK_KINDS: Array[String] = ["footway", "path", "pedestrian"]
+## `footway=` values that are not somewhere to walk along: crossings have their own list and islands are kerbs in the road.
+const NON_SIDEWALK_FOOTWAYS: Array[String] = ["crossing", "traffic_island"]
 
 
 static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
@@ -104,7 +107,7 @@ static func _roads(overpass: Dictionary, origin: Dictionary, box: PackedVector2A
 			continue
 		for piece in _clip_line(_geometry_points(e, origin), box):
 			roads.append({"kind": kind, "width": _road_width(kind), "points": _to_json(piece)})
-			if kind in SIDEWALK_KINDS and tags.get("footway") != "crossing":
+			if kind in SIDEWALK_KINDS and not tags.get("footway", "") in NON_SIDEWALK_FOOTWAYS:
 				sidewalks.append(_to_json(piece))
 	return {"roads": roads, "sidewalks": sidewalks}
 

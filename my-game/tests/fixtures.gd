@@ -22,8 +22,15 @@ static func rect(x0: float, z0: float, x1: float, z1: float) -> PackedVector2Arr
 	return PackedVector2Array([Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z1)])
 
 
-## Adds a Run to the tree and waits for `begin` to finish.
-static func start_run(test: TestCase, run_seed := 1, difficulty := Difficulty.easy()) -> Run:
+## Adds a Run to the tree and waits for `begin` to finish. A null `map` means `small_map()`.
+static func start_run(test: TestCase, run_seed := 1, difficulty := Difficulty.easy(), map: MapData = null) -> Run:
 	var run: Run = test.add(load("res://run/run.tscn").instantiate())
-	await run.begin(small_map(), run_seed, difficulty)
+	await run.begin(map if map != null else small_map(), run_seed, difficulty)
 	return run
+
+
+## Frees every Human but the first `count`, so a test knows who is about.
+static func keep_humans(run: Run, count: int) -> Array[Human]:
+	while run.humans.humans.size() > count:
+		run.humans.humans.pop_back().free()
+	return run.humans.humans

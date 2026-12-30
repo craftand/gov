@@ -14,6 +14,7 @@ var map: MapData
 var gull: Gull
 var wind: Wind
 var aim: Aim
+var humans: HumanSpawner
 ## Longest frame (ms) seen while the Map was being built; printed so load hitching can be judged.
 var max_build_frame_ms := 0.0
 var _building := false
@@ -33,6 +34,7 @@ func _ready() -> void:
 	gull.set_physics_process(false)
 	$Camera.target = gull
 	aim = $Aim
+	humans = $Humans
 	aim.gull = gull
 
 
@@ -51,6 +53,7 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	await _builder.build(map_data)
 	_building = false
 	print("Run: built %s, max frame %.1f ms, %d yields" % [map_data.name, max_build_frame_ms, _builder.yields])
+	humans.begin(map_data, run_seed, gull)
 	playing = true
 	gull.set_physics_process(true)
 	started.emit()
