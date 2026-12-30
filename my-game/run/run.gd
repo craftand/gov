@@ -1,19 +1,27 @@
 class_name Run
 extends Node3D
-## One Run: owns the Map, the Gull, the Wind and the scene lighting.
+## One Run: owns the Map, the Gull, the Wind, the aim and the scene lighting.
 
 signal started
+## Emitted when a Poop lands (`hit` is the ray result) or expires (`hit` is empty).
+signal poop_landed(hit: Dictionary)
+
+## Seconds between Poops while `drop_poop` is held.
+const POOP_INTERVAL := 0.25
 
 var playing := false
 var map: MapData
 var gull: Gull
 var wind: Wind
+var aim: Aim
 ## Longest frame (ms) seen while the Map was being built; printed so load hitching can be judged.
 var max_build_frame_ms := 0.0
 var _building := false
+var _poop_cooldown := 0.0
 
 @onready var _builder: MapBuilder = $MapBuilder
 @onready var _wind_hud: WindHud = $WindHud
+@onready var _splats: Node3D = $Splats
 
 
 func _ready() -> void:
@@ -22,12 +30,16 @@ func _ready() -> void:
 	gull = $Gull
 	gull.set_physics_process(false)
 	$Camera.target = gull
+	aim = $Aim
+	aim.gull = gull
 
 
-## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind only.
-func begin(map_data: MapData, run_seed: int) -> void:
+## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind and the Reticle error only.
+func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) -> void:
 	map = map_data
 	wind = Wind.new(run_seed)
+	aim.difficulty = difficulty
+	aim.reseed(run_seed)
 	gull.bounds = map_data.bounds
 	playing = false
 	max_build_frame_ms = 0.0
@@ -50,3 +62,24 @@ func _physics_process(delta: float) -> void:
 		wind.advance(delta)
 		gull.wind = wind.current
 		_wind_hud.show_wind(wind.current, gull.rotation.y)
+		aim.wind = wind.current
+		aim.refresh(delta)
+		_poop_cooldown -= delta
+		if _poop_cooldown <= 0.0 and Input.is_action_pressed("drop_poop"):
+			spawn_poop(gull.global_position, aim.launch_velocity)
+			_poop_cooldown = POOP_INTERVAL
+
+
+## Drops a Poop that keeps the Wind of this moment.
+func spawn_poop(start: Vector3, velocity: Vector3) -> Poop:
+	var poop := Poop.new()
+	add_child(poop)
+	poop.landed.connect(_on_poop_landed)
+	poop.launch(start, velocity, wind.current)
+	return poop
+
+
+func _on_poop_landed(hit: Dictionary) -> void:
+	if not hit.is_empty():
+		Splat.place(_splats, hit.position, hit.normal)
+	poop_landed.emit(hit)

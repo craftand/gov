@@ -109,3 +109,26 @@ func test_focus_lost_while_loading_pauses_once_playing() -> void:
 	ok(tree.paused, "paused as soon as the Run starts")
 	main.set_paused(false)
 	tree.paused = false
+
+
+func _mouse_motion(pixels: Vector2) -> InputEventMouseMotion:
+	var event := InputEventMouseMotion.new()
+	event.relative = pixels
+	return event
+
+
+func test_mouse_motion_aims_only_while_playing() -> void:
+	var main: Main = add(load("res://main/main.tscn").instantiate())
+	await step(1)
+	main._input(_mouse_motion(Vector2(100, 0)))
+	ok(main.run != null and not main.run.playing, "still loading")
+	eq(main.run.aim.offset, Vector2.ZERO, "mouse ignored while loading")
+	await _wait_playing(main)
+	main._input(_mouse_motion(Vector2(100, 0)))
+	ok(main.run.aim.offset.x > 0.0, "mouse aims while playing")
+	var aimed := main.run.aim.offset
+	main.set_paused(true)
+	main._input(_mouse_motion(Vector2(100, 0)))
+	eq(main.run.aim.offset, aimed, "mouse ignored while paused")
+	main.set_paused(false)
+	tree.paused = false

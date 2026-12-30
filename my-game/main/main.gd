@@ -18,8 +18,12 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if run != null and run.playing and event.is_action_pressed("pause"):
+	if run == null or not run.playing:
+		return
+	if event.is_action_pressed("pause"):
 		set_paused(not get_tree().paused)
+	elif event is InputEventMouseMotion and not get_tree().paused:
+		run.aim.move(event.relative)
 
 
 func _notification(what: int) -> void:

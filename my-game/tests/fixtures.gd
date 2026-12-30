@@ -23,7 +23,7 @@ static func rect(x0: float, z0: float, x1: float, z1: float) -> PackedVector2Arr
 
 
 ## Adds a Run to the tree and waits for `begin` to finish.
-static func start_run(test: TestCase, run_seed := 1) -> Run:
+static func start_run(test: TestCase, run_seed := 1, difficulty := Difficulty.easy()) -> Run:
 	var run: Run = test.add(load("res://run/run.tscn").instantiate())
-	await run.begin(small_map(), run_seed)
+	await run.begin(small_map(), run_seed, difficulty)
 	return run
