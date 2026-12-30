@@ -99,7 +99,9 @@ Under `my-game/`:
 **S3 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 other ruled (b7b7e92..bc7ab80) check: green @bc7ab80
 Live: look and load OK (user screenshot, colours darkened 10% on request); shimmer unconfirmed, carried to S4 play-test
 **S4 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 important (vacuous test) fixed; camera collision deferred (0c894c7..383d217) check: green @383d217
-Live: PENDING (user play-test via `mise run play`: steering, chase camera jitter at high refresh, Wind drift, Esc/alt-tab pause and mouse capture, shimmer at altitude)
+Live: OK (user play-test: flight, camera, pause, no shimmer; Wind made stronger 0.4 to 0.8 and a dark-panel Wind readout added on request)
+**S5 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 0 important, minor notes ruled (surviving mutations: cooldown floor, ring tilt on roofs, scan cap; aim offset shrinks permanently on descent, accepted) (d05f4f6..f7b5c28) check: green @f7b5c28
+Live: PENDING (user play-test via `mise run play`: Reticle follows the mouse, slides with Wind, Poop lands on it, Splats visible, feel and look of ring/Poop/Splat)
 
 ---
 
