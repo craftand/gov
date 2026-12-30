@@ -96,6 +96,8 @@ Under `my-game/`:
 **S0 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 2 deferred to S1 (8f49554 fix 7ae6272) (9237c39..7ae6272) check: green @7ae6272
 **S1 Reviewed:** AUDIT_PASSED after 1 fix wave (8a235bc..08cc418) check: green @08cc418
 **S2 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 other ruled (94047d2..f897261) check: green @f897261
+**S3 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 1 other ruled (b7b7e92..bc7ab80) check: green @bc7ab80
+Live: PENDING (user play-test via `mise run play`: look, no z-fighting shimmer at altitude, load time)
 
 ---
 
