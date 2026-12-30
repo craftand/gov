@@ -45,10 +45,10 @@ static func segment_hit(space: PhysicsDirectSpaceState3D, start: Vector3, veloci
 	return space.intersect_ray(query)
 
 
-## Empty when nothing is hit within `MAX_FALL_TIME`.
-static func first_hit(space: PhysicsDirectSpaceState3D, start: Vector3, velocity: Vector3, wind: Vector3, mask: int) -> Dictionary:
+## Empty when nothing is hit within `max_time` seconds.
+static func first_hit(space: PhysicsDirectSpaceState3D, start: Vector3, velocity: Vector3, wind: Vector3, mask: int, max_time := MAX_FALL_TIME) -> Dictionary:
 	var time := 0.0
-	while time < MAX_FALL_TIME:
+	while time < max_time:
 		var hit := segment_hit(space, start, velocity, wind, time, time + HIT_STEP, mask)
 		if not hit.is_empty():
 			return hit

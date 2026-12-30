@@ -2,13 +2,13 @@ class_name Poop
 extends Node3D
 ## One falling Poop. Keeps the Wind from the moment it was dropped and reports where it landed.
 
+## The ray result, or empty when the Poop expired without touching anything.
+signal landed(hit: Dictionary)
+
 ## Physics layers a Poop lands on: 1 is the ground and buildings, 4 is areas.
 const HIT_MASK := 1 | 4
 const RADIUS := 0.12
 const COLOR := Color(0.4, 0.24, 0.1)
-
-## The ray result, or empty when the Poop expired without touching anything.
-signal landed(hit: Dictionary)
 
 var _start := Vector3.ZERO
 var _velocity := Vector3.ZERO

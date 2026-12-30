@@ -31,14 +31,20 @@ const CAMERA_MAX_DISTANCE := 16.0
 const CAMERA_FRAMES := 120
 const LAND_FRAMES := 150
 const AIM_SETTLE_FRAMES := 10
-const RETICLE_TOLERANCE := 0.5
+const RETICLE_TOLERANCE := 0.1
+const RETICLE_EPSILON := 0.001
 const MOUSE_PIXELS := 200.0
 const MIN_RETICLE_SHIFT := 3.0
 const AIM_WIND := Vector3(8, 0, 0)
 const HOLD_FRAMES := 1200
-const MIN_LANDED := 65
-## One Poop at most every 0.25 s (15 frames) from the first frame.
-const MAX_LANDED := HOLD_FRAMES / 15 + 1
+## One Poop at most every `Run.POOP_INTERVAL`, the first on the first frame.
+const MAX_LANDED := ceili(HOLD_FRAMES * FRAME / Run.POOP_INTERVAL)
+const GULL_HEIGHT := 30.0
+const MID_FLIGHT_WIND := Vector3(-8, 0, 0)
+const DROP_WIND := Vector3(5, 0, 0)
+const WIND_FLIGHT_START := Vector3(-60, 30, -60)
+const FLIGHT_FRAMES_BEFORE_GUST := 10
+const HUGE_PIXELS := 100000.0
 const ROOF_START := Vector3(35, 30, 35)
 const ROOF_HEIGHT := 12.0
 const ROAD_START := Vector3(0, 30, -20)
@@ -221,16 +227,21 @@ func _record_landings(run: Run) -> Array[Dictionary]:
 
 func test_poop_lands_on_reticle() -> void:
 	var run := await Fixtures.start_run(self)
-	run.wind = Wind.steady(Vector3(5, 0, 0))
+	run.wind = Wind.steady(DROP_WIND)
 	var hits := _record_landings(run)
+	var reticles: Array[Vector3] = []
+	# The Aim is refreshed just before the Poop is added, so this is the Reticle the player dropped it on.
+	run.child_entered_tree.connect(func(node: Node) -> void:
+		if node is Poop:
+			reticles.append(run.aim.reticle_point))
 	Input.action_press("drop_poop")
 	await step(2)
 	Input.action_release("drop_poop")
-	var reticle := run.aim.reticle_point
 	await step(LAND_FRAMES)
+	eq(reticles.size(), 1, "one Poop dropped")
 	eq(hits.size(), 1, "one Poop landed")
-	if not hits.is_empty() and not hits[0].is_empty():
-		near(hits[0].position, reticle, RETICLE_TOLERANCE, "landed on the Reticle")
+	if reticles.size() == 1 and hits.size() == 1 and not hits[0].is_empty():
+		near(hits[0].position, reticles[0], RETICLE_TOLERANCE, "landed on the Reticle")
 	else:
 		ok(false, "the Poop hit something")
 
@@ -246,7 +257,7 @@ func test_mouse_moves_the_reticle() -> void:
 	await step(2)
 	var shifted := run.aim.reticle_point - gull.global_position
 	ok((shifted - rest).dot(gull.global_basis.x) > MIN_RETICLE_SHIFT, "mouse right moves the Reticle right")
-	run.aim.move(Vector2(-MOUSE_PIXELS, -MOUSE_PIXELS))
+	run.aim.move(Vector2(0, -MOUSE_PIXELS))
 	await step(2)
 	var ahead := run.aim.reticle_point - gull.global_position
 	ok((ahead - rest).dot(-gull.global_basis.z) > MIN_RETICLE_SHIFT, "mouse up moves the Reticle forward")
@@ -272,8 +283,9 @@ func test_unlimited_poop() -> void:
 	Input.action_press("drop_poop")
 	await step(HOLD_FRAMES)
 	Input.action_release("drop_poop")
-	ok(hits.size() >= MIN_LANDED, "at least %d landed, got %d" % [MIN_LANDED, hits.size()])
-	ok(hits.size() <= MAX_LANDED, "at most one Poop per 0.25 s, got %d" % hits.size())
+	var still_falling := ceili(Ballistics.fall_time(GULL_HEIGHT) / Run.POOP_INTERVAL) + 1
+	ok(hits.size() >= MAX_LANDED - still_falling, "at least %d landed, got %d" % [MAX_LANDED - still_falling, hits.size()])
+	ok(hits.size() <= MAX_LANDED, "at most %d landed, got %d" % [MAX_LANDED, hits.size()])
 	eq(tree.get_nodes_in_group(Splat.GROUP).size(), Splat.MAX_SPLATS, "Splats capped")
 
 
@@ -302,7 +314,7 @@ func test_poop_on_a_road_leaves_a_visible_splat() -> void:
 func test_reticle_floats_above_the_ground() -> void:
 	var run := await Fixtures.start_run(self)
 	await step(2)
-	var ring: Node3D = run.aim._reticle
+	var ring: Node3D = run.aim.reticle
 	ok(ring.global_position.y > MAX_SURFACE_HEIGHT, "Reticle above the road mesh, y %s" % ring.global_position.y)
 	ok(run.aim.visible, "Reticle shown")
 
@@ -318,15 +330,69 @@ func test_poop_that_never_lands_expires() -> void:
 	eq(tree.get_nodes_in_group(Splat.GROUP).size(), 0, "no Splat")
 
 
-func test_difficulty_blurs_the_reticle() -> void:
-	for difficulty: Difficulty in [Difficulty.easy(), Difficulty.hard()]:
-		var run := await Fixtures.start_run(self, 1, difficulty)
-		var largest := 0.0
-		for i in BLUR_FRAMES:
-			await step(1)
-			largest = maxf(largest, run.aim.reticle_point.distance_to(run.aim.landing_point))
-		if difficulty.reticle_error == 0.0:
-			eq(largest, 0.0, "Easy Reticle is exact")
-		else:
-			ok(largest > HARD_MIN_BLUR, "Hard Reticle strays over %s m, got %s" % [HARD_MIN_BLUR, largest])
-			ok(largest <= difficulty.reticle_error + WIND_EPSILON, "Hard Reticle stays within %s m, got %s" % [difficulty.reticle_error, largest])
+func _largest_blur(difficulty: Difficulty) -> float:
+	var run := await Fixtures.start_run(self, 1, difficulty)
+	var largest := 0.0
+	for i in BLUR_FRAMES:
+		await step(1)
+		largest = maxf(largest, run.aim.reticle_point.distance_to(run.aim.landing_point))
+	return largest
+
+
+func test_easy_reticle_is_exact() -> void:
+	eq(await _largest_blur(Difficulty.easy()), 0.0, "Easy Reticle is exact")
+
+
+func test_hard_reticle_is_blurred() -> void:
+	var largest := await _largest_blur(Difficulty.hard())
+	ok(largest > HARD_MIN_BLUR, "Hard Reticle strays over %s m, got %s" % [HARD_MIN_BLUR, largest])
+	ok(largest <= Difficulty.hard().reticle_error + RETICLE_EPSILON, "Hard Reticle stays within %s m, got %s" % [Difficulty.hard().reticle_error, largest])
+
+
+func test_poop_keeps_the_wind_it_was_dropped_in() -> void:
+	var run := await Fixtures.start_run(self)
+	run.wind = Wind.steady(DROP_WIND)
+	var hits := _record_landings(run)
+	run.spawn_poop(WIND_FLIGHT_START, Vector3.ZERO)
+	await step(FLIGHT_FRAMES_BEFORE_GUST)
+	run.wind = Wind.steady(MID_FLIGHT_WIND)
+	await step(LAND_FRAMES)
+	eq(hits.size(), 1, "landed")
+	if hits.size() == 1 and not hits[0].is_empty():
+		near(hits[0].position, Ballistics.landing_point(WIND_FLIGHT_START, Vector3.ZERO, DROP_WIND), RETICLE_TOLERANCE, "landed where the drop Wind sent it")
+
+
+func test_short_click_still_drops_a_poop() -> void:
+	var run := await Fixtures.start_run(self)
+	var hits := _record_landings(run)
+	var press := InputEventAction.new()
+	press.action = "drop_poop"
+	press.pressed = true
+	run._input(press)
+	await step(LAND_FRAMES)
+	eq(hits.size(), 1, "one click, one Poop")
+
+
+func test_mouse_cannot_wind_past_the_reach() -> void:
+	var run := await Fixtures.start_run(self)
+	run.aim.move(Vector2(HUGE_PIXELS, 0))
+	await step(2)
+	ok(run.aim.offset.length() <= run.aim.reach() + RETICLE_EPSILON, "offset within reach, got %s" % run.aim.offset.length())
+	ok(run.aim.reach() <= Aim.MAX_OFFSET, "reach at most %s m" % Aim.MAX_OFFSET)
+	near(run.aim.reach(), minf(Aim.MAX_OFFSET, Ballistics.MAX_THROW * Ballistics.fall_time(run.gull.global_position.y)), RETICLE_EPSILON, "reach from the throw and the height")
+	run.aim.move(Vector2(-HUGE_PIXELS, 0))
+	ok(run.aim.offset.x < 0.0, "moving back is immediate, not wound up")
+
+
+func test_splats_drop_the_oldest() -> void:
+	var parent: Node3D = add(Node3D.new())
+	var placed: Array[Splat] = []
+	for i in Splat.MAX_SPLATS + 1:
+		placed.append(Splat.place(parent, Vector3(i, 0, 0), Vector3.UP))
+	ok(not placed[0].is_inside_tree(), "the first Splat is gone")
+	ok(placed[1].is_inside_tree(), "the second Splat stays")
+	ok(placed[-1].is_inside_tree(), "the newest Splat stays")
+	eq(tree.get_nodes_in_group(Splat.GROUP).size(), Splat.MAX_SPLATS, "capped")
+	near(placed[-1].position.x, Splat.MAX_SPLATS, RETICLE_EPSILON, "the returned Splat is at its point")
+	var upside_down := Splat.place(parent, Vector3.ZERO, Vector3.DOWN)
+	ok(upside_down.global_basis.y.is_finite() and upside_down.global_basis.y.y < 0.0, "a ceiling Splat faces down")

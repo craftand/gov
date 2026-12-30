@@ -10,24 +10,41 @@ const THICKNESS := 0.02
 const LIFT := 0.2
 const COLOR := Color(0.96, 0.96, 0.96)
 
+static var _shared_mesh: CylinderMesh
 
-## `normal` may be zero (areas report none); the Splat then lies flat.
+
+## A basis whose up is `normal`; a zero normal (areas report none) gives a flat one.
+static func facing(normal: Vector3) -> Basis:
+	if normal.is_zero_approx():
+		return Basis.IDENTITY
+	var up := normal.normalized()
+	if up.is_equal_approx(Vector3.DOWN):
+		return Basis(Vector3.RIGHT, PI)
+	return Basis(Quaternion(Vector3.UP, up))
+
+
+## Places a Splat as the newest child of `parent`, dropping its oldest Splat when there are too many.
 static func place(parent: Node3D, point: Vector3, normal: Vector3) -> Splat:
-	var up := normal.normalized() if not normal.is_zero_approx() else Vector3.UP
 	var splat := Splat.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = RADIUS
-	mesh.bottom_radius = RADIUS
-	mesh.height = THICKNESS
-	var material := StandardMaterial3D.new()
-	material.albedo_color = COLOR
-	mesh.material = material
-	splat.mesh = mesh
+	splat.mesh = _mesh()
 	splat.add_to_group(GROUP)
-	splat.transform = Transform3D(Basis(Quaternion(Vector3.UP, up)), point + up * LIFT)
+	var basis := facing(normal)
+	splat.transform = Transform3D(basis, point + basis.y * LIFT)
 	parent.add_child(splat)
 	var splats := parent.get_children().filter(func(child: Node) -> bool: return child is Splat)
 	if splats.size() > MAX_SPLATS:
 		parent.remove_child(splats[0])
 		splats[0].queue_free()
 	return splat
+
+
+static func _mesh() -> CylinderMesh:
+	if _shared_mesh == null:
+		_shared_mesh = CylinderMesh.new()
+		_shared_mesh.top_radius = RADIUS
+		_shared_mesh.bottom_radius = RADIUS
+		_shared_mesh.height = THICKNESS
+		var material := StandardMaterial3D.new()
+		material.albedo_color = COLOR
+		_shared_mesh.material = material
+	return _shared_mesh

@@ -8,7 +8,9 @@
 - **Protection**: a hat or coat that reduces or blocks a Hit Zone's score and makes hitting it harder.
 - **Hit Zone**: head, torso or legs on a Human. Head scores most, then torso, then legs.
 - **Lock-on**: holding aim on a Human so the reticle tracks them and shows a predicted landing point.
+- **Aim**: the mouse-controlled point on the ground a Poop is thrown at, limited by how far a throw can reach from the Gull's height. The Reticle shows where that throw lands.
 - **Reticle**: the on-ground marker showing where a Poop would land, accounting for Wind. Harder difficulty makes it less precise.
+- **Difficulty**: a setting (Easy, Normal, Hard) for how forgiving a Run is. For now it only sets how far the Reticle may stray from the true landing point.
 - **Counter-measure**: a non-lethal way Humans oppose the gull (water squirter first; later air cannon, drones). Never kills the gull.
 - **Power-up**: a food item that grants a time- or usage-limited ability: Semi-auto, Diarrhea (carpet bomb), Stealth, MOAB (mother of all poops, wide area).
 - **Wind**: a random force that pushes the gull and bends Poop trajectories. Part of **Weather**.

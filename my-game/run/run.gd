@@ -18,6 +18,8 @@ var aim: Aim
 var max_build_frame_ms := 0.0
 var _building := false
 var _poop_cooldown := 0.0
+## A drop_poop press that has not produced a Poop yet, so a click shorter than a physics frame still counts.
+var _drop_requested := false
 
 @onready var _builder: MapBuilder = $MapBuilder
 @onready var _wind_hud: WindHud = $WindHud
@@ -42,6 +44,8 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	aim.reseed(run_seed)
 	gull.bounds = map_data.bounds
 	playing = false
+	_poop_cooldown = 0.0
+	_drop_requested = false
 	max_build_frame_ms = 0.0
 	_building = true
 	await _builder.build(map_data)
@@ -50,6 +54,11 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	playing = true
 	gull.set_physics_process(true)
 	started.emit()
+
+
+func _input(event: InputEvent) -> void:
+	if playing and event.is_action_pressed("drop_poop"):
+		_drop_requested = true
 
 
 func _process(delta: float) -> void:
@@ -64,10 +73,12 @@ func _physics_process(delta: float) -> void:
 		_wind_hud.show_wind(wind.current, gull.rotation.y)
 		aim.wind = wind.current
 		aim.refresh(delta)
-		_poop_cooldown -= delta
-		if _poop_cooldown <= 0.0 and Input.is_action_pressed("drop_poop"):
+		# Floored one frame below zero so a long idle does not bank a burst, yet the leftover keeps the rate exact.
+		_poop_cooldown = maxf(_poop_cooldown - delta, -delta)
+		if _poop_cooldown <= 0.0 and (_drop_requested or Input.is_action_pressed("drop_poop")):
 			spawn_poop(gull.global_position, aim.launch_velocity)
-			_poop_cooldown = POOP_INTERVAL
+			_poop_cooldown += POOP_INTERVAL
+			_drop_requested = false
 
 
 ## Drops a Poop that keeps the Wind of this moment.
