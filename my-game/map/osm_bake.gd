@@ -1,7 +1,7 @@
 class_name OsmBake
 extends RefCounted
 ## Bake: turns an Overpass JSON response into a MapData dictionary (ADR-0002).
-## Expects node elements alongside ways and relations (`out body; >; out skel;`).
+## Reads the `out geom;` shape: ways and relation members carry inline `geometry` [{lat, lon}].
 
 const CREDIT := "Map data © OpenStreetMap contributors, available under the ODbL — openstreetmap.org/copyright"
 const M_PER_LAT := 110540.0
@@ -11,16 +11,9 @@ const METRES_PER_LEVEL := 3.2
 
 static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 	var origin: Dictionary = area.origin
-	var nodes := {}
-	var ways := {}
-	for e in overpass.elements:
-		if e.type == "node":
-			nodes[int(e.id)] = project(e.lat, e.lon, origin)
-		elif e.type == "way":
-			ways[int(e.id)] = e
 	var nw := project(area.north, area.west, origin)
 	var se := project(area.south, area.east, origin)
-	var bounds := Rect2(nw, se - nw)
+	var bounds := Rect2(nw, Vector2(snappedf(se.x - nw.x, 0.01), snappedf(se.y - nw.y, 0.01)))
 
 	var buildings: Array = []
 	for e in overpass.elements:
@@ -28,12 +21,12 @@ static func bake(overpass: Dictionary, area: Dictionary) -> Dictionary:
 			continue
 		var rings: Array[PackedVector2Array] = []
 		if e.type == "way":
-			rings.append(_open_ring(_way_points(e, nodes)))
+			rings.append(_open_ring(_geometry_points(e, origin)))
 		elif e.type == "relation":
 			var outers: Array[PackedVector2Array] = []
 			for m in e.get("members", []):
-				if m.type == "way" and m.role == "outer" and ways.has(int(m.ref)):
-					outers.append(_way_points(ways[int(m.ref)], nodes))
+				if m.type == "way" and m.role == "outer":
+					outers.append(_geometry_points(m, origin))
 			for ring in stitch(outers, true):
 				if ring.size() > 1 and ring[0] == ring[ring.size() - 1]:
 					rings.append(_open_ring(ring))
@@ -72,11 +65,15 @@ static func stitch(lines: Array[PackedVector2Array], may_reverse: bool) -> Array
 	var out: Array[PackedVector2Array] = []
 	while not pending.is_empty():
 		var chain: PackedVector2Array = pending.pop_front()
+		if chain.is_empty():
+			continue
 		var grew := true
 		while grew and chain[0] != chain[chain.size() - 1]:
 			grew = false
 			for i in pending.size():
 				var line := pending[i]
+				if line.is_empty():
+					continue
 				var joined := _join(chain, line, may_reverse)
 				if not joined.is_empty():
 					chain = joined
@@ -105,11 +102,10 @@ static func _join(chain: PackedVector2Array, line: PackedVector2Array, may_rever
 	return PackedVector2Array()
 
 
-static func _way_points(way: Dictionary, nodes: Dictionary) -> PackedVector2Array:
+static func _geometry_points(element: Dictionary, origin: Dictionary) -> PackedVector2Array:
 	var out := PackedVector2Array()
-	for id in way.nodes:
-		if nodes.has(int(id)):
-			out.append(nodes[int(id)])
+	for g in element.get("geometry", []):
+		out.append(project(g.lat, g.lon, origin))
 	return out
 
 

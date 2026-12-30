@@ -4,10 +4,6 @@ const ORIGIN := {"lat": 45.2737, "lon": -66.0582}
 const M_PER_LAT := 110540.0
 const CREDIT := "Map data © OpenStreetMap contributors, available under the ODbL — openstreetmap.org/copyright"
 
-var _nodes: Array = []
-var _next_node := 1
-
-
 func _area() -> Dictionary:
 	var a := _latlon(500.0, 500.0)
 	var b := _latlon(-500.0, -500.0)
@@ -20,15 +16,13 @@ func _latlon(east: float, north: float) -> Vector2:
 	return Vector2(ORIGIN.lat + north / M_PER_LAT, ORIGIN.lon + east / m_per_lon)
 
 
-# Adds nodes for the (east, north) offsets and returns their ids.
-func _add_nodes(offsets: Array) -> Array:
-	var ids := []
+# Overpass `out geom` geometry: [{lat, lon}, ...] for (east, north) offsets.
+func _geometry(offsets: Array) -> Array:
+	var out := []
 	for o in offsets:
 		var ll := _latlon(o[0], o[1])
-		_nodes.append({"type": "node", "id": _next_node, "lat": ll.x, "lon": ll.y})
-		ids.append(_next_node)
-		_next_node += 1
-	return ids
+		out.append({"lat": ll.x, "lon": ll.y})
+	return out
 
 
 func _square(cx: float, cy: float, size: float) -> Array:
@@ -36,24 +30,19 @@ func _square(cx: float, cy: float, size: float) -> Array:
 	return [[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]]
 
 
-func _closed(ids: Array) -> Array:
-	return ids + [ids[0]]
+func _closed(offsets: Array) -> Array:
+	return offsets + [offsets[0]]
 
 
 func _building_way(id: int, offsets: Array, tags: Dictionary) -> Dictionary:
-	return {"type": "way", "id": id, "nodes": _closed(_add_nodes(offsets)), "tags": tags}
-
-
-func _overpass(elements: Array) -> Dictionary:
-	return {"elements": _nodes + elements}
+	return {"type": "way", "id": id, "geometry": _geometry(_closed(offsets)), "tags": tags}
 
 
 func _baked(elements: Array) -> Dictionary:
-	return OsmBake.bake(_overpass(elements), _area())
+	return OsmBake.bake({"elements": elements}, _area())
 
 
 func _height_of(tags: Dictionary, id: int = 500) -> float:
-	_nodes = []
 	var data := _baked([_building_way(id, _square(0, 0, 10), tags)])
 	return data.buildings[0].height
 
@@ -84,21 +73,30 @@ func test_footprint_is_open_ring() -> void:
 
 
 func test_building_relation() -> void:
-	var outer := _add_nodes([[-10, -10], [10, -10], [10, 10], [-10, 10]])
-	var inner := _add_nodes([[-2, -2], [2, -2], [2, 2], [-2, 2]])
+	var o := [[-10, -10], [10, -10], [10, 10], [-10, 10]]
 	var elements := [
-		{"type": "way", "id": 1, "nodes": [outer[0], outer[1], outer[2]], "tags": {}},
-		{"type": "way", "id": 2, "nodes": [outer[0], outer[3], outer[2]], "tags": {}},
-		{"type": "way", "id": 3, "nodes": _closed(inner), "tags": {}},
 		{"type": "relation", "id": 9, "tags": {"building": "yes", "type": "multipolygon"}, "members": [
-			{"type": "way", "ref": 1, "role": "outer"},
-			{"type": "way", "ref": 2, "role": "outer"},
-			{"type": "way", "ref": 3, "role": "inner"},
+			{"type": "way", "ref": 1, "role": "outer", "geometry": _geometry([o[0], o[1], o[2]])},
+			{"type": "way", "ref": 2, "role": "outer", "geometry": _geometry([o[0], o[3], o[2]])},
+			{"type": "way", "ref": 3, "role": "inner", "geometry": _geometry(_closed(_square(0, 0, 4)))},
 		]},
 	]
 	var data := _baked(elements)
 	eq(data.buildings.size(), 1, "one building")
 	eq(data.buildings[0].footprint.size(), 4, "outer ring only")
+
+
+func test_problems_reports_bad_buildings() -> void:
+	var data := _baked([_building_way(500, _square(0, 0, 10), {"building": "yes"})])
+	var flat := data.duplicate(true)
+	flat.buildings[0].height = 0.0
+	eq(MapData.problems(flat).size(), 1, "height 0")
+	var thin := data.duplicate(true)
+	thin.buildings[0].footprint = [[0, 0], [1, 1]]
+	eq(MapData.problems(thin).size(), 1, "ring under 3 points")
+	var bare := data.duplicate(true)
+	bare.buildings = [{"id": 1}]
+	ok(MapData.problems(bare).size() >= 1, "building missing keys is a problem, not a crash")
 
 
 func test_building_outside_area_is_dropped() -> void:

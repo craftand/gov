@@ -30,9 +30,12 @@ static func problems(data: Dictionary) -> PackedStringArray:
 		out.append("unsupported version: %s" % str(data.version))
 	if data.get("buildings") is Array:
 		for b in data.buildings:
-			if b.footprint.size() < 3:
+			if not (b is Dictionary and b.has("id") and b.has("height") and b.has("footprint")):
+				out.append("building without id, height and footprint")
+				continue
+			if not b.footprint is Array or b.footprint.size() < 3:
 				out.append("building %s: ring under 3 points" % str(b.id))
-			if b.height <= 0.0:
+			if not (b.height is float or b.height is int) or b.height <= 0.0:
 				out.append("building %s: height must be above 0" % str(b.id))
 	return out
 
