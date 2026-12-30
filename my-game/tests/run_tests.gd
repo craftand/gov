@@ -10,6 +10,8 @@ func _initialize() -> void:
 	var catcher := ErrorCatcher.new()
 	OS.add_logger(catcher)
 
+	# Nodes added during _initialize get _ready only once the tree has run a frame.
+	await process_frame
 	var passed := 0
 	var failed := 0
 	for file in _test_files(filter):

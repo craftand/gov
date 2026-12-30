@@ -35,11 +35,15 @@ func _physics_process(delta: float) -> void:
 	var climb := Input.get_axis("fly_down", "fly_up")
 	velocity = -basis.z * forward_speed + Vector3.UP * climb * climb_speed + wind * WIND_PUSH
 	move_and_slide()
-	position = Vector3(
+	var clamped := Vector3(
 		clampf(position.x, bounds.position.x, bounds.end.x),
 		clampf(position.y, FLOOR, CEILING),
 		clampf(position.z, bounds.position.y, bounds.end.y),
 	)
+	for axis in 3:
+		if clamped[axis] != position[axis]:
+			velocity[axis] = 0.0
+	position = clamped
 	_visual.rotation.z = lerpf(_visual.rotation.z, -turn * deg_to_rad(MAX_BANK_DEG), BANK_RATE * delta)
 
 
