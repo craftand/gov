@@ -12,14 +12,15 @@ const ROAD_OVERLAP := 0.3
 const GROUND_MARGIN := 200.0
 ## Thickness of the ground collider; its top face sits at y 0.
 const GROUND_THICKNESS := 2.0
+## World colours are 10% darker than the first pass (user play-test of S3).
 const PALETTE: Array[Color] = [
-	Color("a8553f"), Color("c27c5a"), Color("d9b98a"), Color("e8c4c4"), Color("b5cfd9"), Color("cfd9a8"),
+	Color("974c39"), Color("af7051"), Color("c3a67c"), Color("d1b0b0"), Color("a3bac3"), Color("bac397"),
 ]
-const PARK_COLOR := Color("6fa862")
-const WATER_COLOR := Color("3f7fb0")
-const ROAD_COLOR := Color("4a4a50")
-const SIDEWALK_COLOR := Color("b8b4a8")
-const GROUND_COLOR := Color("8c9a7a")
+const PARK_COLOR := Color("649758")
+const WATER_COLOR := Color("39729e")
+const ROAD_COLOR := Color("434348")
+const SIDEWALK_COLOR := Color("a6a297")
+const GROUND_COLOR := Color("7e8b6e")
 
 var _material: StandardMaterial3D
 ## Yield to the next frame when this many microseconds passed since the last yield.
