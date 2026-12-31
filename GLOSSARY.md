@@ -11,6 +11,11 @@
 - **Aim**: the mouse-controlled point on the ground a Poop is thrown at, limited by how far a throw can reach from the Gull's height. The Reticle shows where that throw lands.
 - **Reticle**: the on-ground marker showing where a Poop would land, accounting for Wind. Harder difficulty makes it less precise.
 - **Difficulty**: a setting (Easy, Normal, Hard) for how forgiving a Run is. For now it only sets how far the Reticle may stray from the true landing point.
+- **Squirter**: a toy water blaster some Humans carry. Fires Water shots at the Gull while it is in range with a clear line.
+- **Water shot**: one blue squirt from a Squirter. A Water shot that touches the Gull causes a Soak.
+- **Soak**: a Water shot hit on the Gull. Costs 1 Hit point and starts a Wobble.
+- **Wobble**: the 1 s after a Soak in which the Gull rolls and sways and cannot be Soaked again.
+- **Hit points**: the Gull's HP, shown as hearts. A Soak takes one; at 0 the Gull is knocked out (never killed).
 - **Counter-measure**: a non-lethal way Humans oppose the gull (water squirter first; later air cannon, drones). Never kills the gull.
 - **Power-up**: a food item that grants a time- or usage-limited ability: Semi-auto, Diarrhea (carpet bomb), Stealth, MOAB (mother of all poops, wide area).
 - **Wind**: a random force that pushes the gull and bends Poop trajectories. Part of **Weather**.

@@ -30,6 +30,8 @@ const SLICE_SECONDS := 0.008
 const SQUIRTER_CHANCE := 0.25
 ## Mixed into the Run seed so the squirters use their own random numbers and leave the crowd as it was.
 const SQUIRTER_SEED_MASK := 0x5155
+## Humans in a crowd unless `begin` is told otherwise.
+const DEFAULT_COUNT := 60
 const HAT_CHANCE := 0.25
 const COAT_CHANCE := 0.25
 const MIN_SHIRT_SATURATION := 0.3
@@ -44,7 +46,9 @@ var humans: Array[Human] = []
 var _gull: Gull
 var _rng := RandomNumberGenerator.new()
 var _squirter_rng := RandomNumberGenerator.new()
-var _spread_deg := 4.0
+var _spread_deg := Squirter.DEFAULT_SPREAD_DEG
+## Whether Squirters may fire; off while a Run is still being set up.
+var _squirters_on := false
 var _paths: Array[PackedVector2Array] = []
 ## For each spot: its path, how far along it, and where that is on the ground.
 var _spot_paths := PackedInt32Array()
@@ -59,7 +63,7 @@ var _slice_start := 0
 
 ## A coroutine: replaces any crowd with up to `count` Humans near the Gull; none when the Map has no sidewalk in reach.
 ## A quarter of them get a Squirter whose shots are off by up to `spread_deg` degrees.
-func begin(map: MapData, spawn_seed: int, gull: Gull, count := 60, spread_deg := 4.0) -> void:
+func begin(map: MapData, spawn_seed: int, gull: Gull, count := DEFAULT_COUNT, spread_deg := Squirter.DEFAULT_SPREAD_DEG) -> void:
 	for human in humans:
 		human.free()
 	humans.clear()
@@ -67,6 +71,7 @@ func begin(map: MapData, spawn_seed: int, gull: Gull, count := 60, spread_deg :=
 	_rng.seed = spawn_seed
 	_squirter_rng.seed = spawn_seed ^ SQUIRTER_SEED_MASK
 	_spread_deg = spread_deg
+	_squirters_on = false
 	await _list_spots(map)
 	for i in count:
 		var spot := _pick_spot(true)
@@ -98,7 +103,17 @@ func arm(human: Human) -> Squirter:
 	squirter.rng.seed = _squirter_rng.randi()
 	human.squirter = squirter
 	human.add_child(squirter)
+	# After add_child, which switches physics on for any script that has a _physics_process.
+	squirter.set_physics_process(_squirters_on)
 	return squirter
+
+
+## Lets every Squirter, now and later, fire.
+func enable_squirters() -> void:
+	_squirters_on = true
+	for human in humans:
+		if human.squirter != null:
+			human.squirter.set_physics_process(true)
 
 
 ## The Human nearest to `point` on the ground and within `max_distance` of it, or null.

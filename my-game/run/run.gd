@@ -8,7 +8,6 @@ signal poop_landed(hit: Dictionary)
 
 ## Seconds between Poops while `drop_poop` is held.
 const POOP_INTERVAL := 0.25
-const HUMAN_COUNT := 60
 
 var playing := false
 var map: MapData
@@ -54,6 +53,7 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	aim.reseed(run_seed)
 	gull.bounds = map_data.bounds
 	playing = false
+	gull.reset()
 	_poop_cooldown = 0.0
 	_drop_requested = false
 	max_build_frame_ms = 0.0
@@ -61,8 +61,9 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	await _builder.build(map_data)
 	_building = false
 	print("Run: built %s, max frame %.1f ms, %d yields" % [map_data.name, max_build_frame_ms, _builder.yields])
-	await humans.begin(map_data, run_seed, gull, Run.HUMAN_COUNT, difficulty.squirter_spread_deg)
+	await humans.begin(map_data, run_seed, gull, HumanSpawner.DEFAULT_COUNT, difficulty.squirter_spread_deg)
 	playing = true
+	humans.enable_squirters()
 	gull.set_physics_process(true)
 	started.emit()
 

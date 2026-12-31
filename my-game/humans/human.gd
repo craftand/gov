@@ -13,7 +13,7 @@ const ZONE_META := &"zone"
 const NO_ZONE := -1
 
 ## A Hit stops the Human for `HIT_PAUSE` seconds. In that time it hops (up `HOP_HEIGHT`, with squash and stretch)
-## and then shakes its fist, tilting side to side `WOBBLE_CYCLES` times over `WOBBLE_TIME`.
+## and then shakes its fist, tilting side to side `SHAKE_CYCLES` times over `SHAKE_TIME`.
 const HIT_PAUSE := 1.5
 const HOP_HEIGHT := 0.5
 const SQUASH := Vector3(1.3, 0.7, 1.3)
@@ -22,9 +22,9 @@ const CROUCH_TIME := 0.1
 const RISE_TIME := 0.2
 const FALL_TIME := 0.18
 const LAND_TIME := 0.1
-const WOBBLE_TIME := 0.8
-const WOBBLE_CYCLES := 3.0
-const WOBBLE_ANGLE := 0.4
+const SHAKE_TIME := 0.8
+const SHAKE_CYCLES := 3.0
+const SHAKE_ANGLE := 0.4
 ## Physics frames from a Hit until the animation is over, with a little to spare.
 const REACT_FRAMES := 80
 
@@ -168,7 +168,7 @@ func react() -> void:
 	_reaction.parallel().tween_property(_visual, "scale", Vector3.ONE, FALL_TIME)
 	_reaction.tween_property(_visual, "scale", SQUASH, LAND_TIME)
 	_reaction.tween_property(_visual, "scale", Vector3.ONE, LAND_TIME)
-	_reaction.tween_method(_wobble, 0.0, 1.0, WOBBLE_TIME)
+	_reaction.tween_method(_shake, 0.0, 1.0, SHAKE_TIME)
 
 
 ## Whether a Hit has stopped this Human and it has not yet started walking again.
@@ -177,8 +177,8 @@ func is_stopped() -> bool:
 
 
 ## Tilts the look side to side; `progress` runs 0 to 1 and the shake dies down as it goes.
-func _wobble(progress: float) -> void:
-	_visual.rotation.z = WOBBLE_ANGLE * sin(progress * TAU * WOBBLE_CYCLES) * (1.0 - progress)
+func _shake(progress: float) -> void:
+	_visual.rotation.z = SHAKE_ANGLE * sin(progress * TAU * SHAKE_CYCLES) * (1.0 - progress)
 
 
 ## Where a Poop that hit `zone` at world `point` should leave its mark: `{position, normal}` in world space,

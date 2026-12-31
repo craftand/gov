@@ -1,6 +1,7 @@
 class_name Gull
 extends CharacterBody3D
 ## The player's seagull: flies forward, steers with the fly_* actions and is pushed by Wind.
+## Its collision sphere (gull.tscn, radius 0.8) is bigger than its look so Water shot hits feel fair.
 
 const MAX_ALTITUDE := 45.0
 const MIN_ALTITUDE := 4.0
@@ -27,7 +28,7 @@ signal knocked_out
 @export var climb_speed := 10.0
 @export var max_hp := 5
 
-var hp := max_hp
+var hp := 0
 ## Seconds left of the wobble after a soak; 0 when dry.
 var wobble := 0.0
 var wind := Vector3.ZERO
@@ -43,6 +44,14 @@ var _bank := 0.0
 
 func _ready() -> void:
 	motion_mode = MOTION_MODE_FLOATING
+	reset()
+
+
+## Full HP and no Wobble, as at the start of a Run.
+func reset() -> void:
+	hp = max_hp
+	wobble = 0.0
+	hp_changed.emit(hp)
 
 
 ## A Water squirter hit: loses 1 HP and wobbles. A Gull that is already wobbling is not hurt again.

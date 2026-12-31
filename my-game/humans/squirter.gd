@@ -4,6 +4,8 @@ extends Node3D
 ## seconds, aimed where the Gull will be and turned by a random angle up to `spread_deg`. A child of the Human, so it walks with it,
 ## but not of its hopping look. Distances are measured from the shot start, `SHOT_HEIGHT` above the Human's feet.
 
+## Degrees of spread when the Squirter's owner gives none.
+const DEFAULT_SPREAD_DEG := 4.0
 const RANGE := 45.0
 const INTERVAL := 2.5
 const MIN_FIRST_DELAY := 0.5
@@ -29,7 +31,7 @@ static var _shared_meshes := {}
 
 var gull: Gull
 ## Largest angle in degrees a shot is turned from a true aim.
-var spread_deg := 4.0
+var spread_deg := DEFAULT_SPREAD_DEG
 var rng := RandomNumberGenerator.new()
 
 var _cooldown := 0.0
