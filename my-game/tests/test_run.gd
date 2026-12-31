@@ -396,3 +396,133 @@ func test_splats_drop_the_oldest() -> void:
 	near(placed[-1].position.x, Splat.MAX_SPLATS, RETICLE_EPSILON, "the returned Splat is at its point")
 	var upside_down := Splat.place(parent, Vector3.ZERO, Vector3.DOWN)
 	ok(upside_down.global_basis.y.is_finite() and upside_down.global_basis.y.y < 0.0, "a ceiling Splat faces down")
+
+
+## The Run lasts `Run.duration` seconds, then ends for good.
+const RUN_FRAMES := 7200
+const FRAMES_BEFORE_END := 7100
+const FRAMES_AFTER_END := 7300
+const HUD_START_TIME := "2:00"
+const HUD_END_FRAMES := 60
+const LOW_DROP := Vector3(0, 6, 0)
+const AFTER_END_FRAMES := 120
+
+
+func _watch_finished(run: Run) -> Array:
+	var results := []
+	run.finished.connect(func(result: Dictionary) -> void: results.append(result))
+	return results
+
+
+func test_run_lasts_two_minutes() -> void:
+	var run := await Fixtures.start_run(self)
+	Fixtures.disarm_all(run)
+	run.gull.process_mode = Node.PROCESS_MODE_DISABLED
+	var results := _watch_finished(run)
+	eq(run.duration, 120.0, "default duration")
+	await step(FRAMES_BEFORE_END)
+	eq(results.size(), 0, "not finished after 7100 frames")
+	ok(run.playing, "still playing")
+	await step(FRAMES_AFTER_END - FRAMES_BEFORE_END)
+	eq(results.size(), 1, "finished once after 7300 frames")
+	if results.size() == 1:
+		eq(results[0].knocked_out, false, "ended on time")
+	ok(not run.playing, "not playing after the end")
+	await step(HUD_END_FRAMES)
+	eq(results.size(), 1, "finishes only once")
+
+
+func test_knock_out_ends_run() -> void:
+	var run := await Fixtures.start_run(self)
+	Fixtures.disarm_all(run)
+	var results := _watch_finished(run)
+	run.scorekeeper.hit(Human.Zone.HEAD, Human.Protection.NONE)
+	run.gull.hp = 1
+	run.gull.soak()
+	eq(results.size(), 1, "finished once")
+	if results.size() == 1:
+		eq(results[0].knocked_out, true, "knocked out")
+		eq(results[0].score, 100, "score reported")
+		eq(results[0].best_combo, 1, "best Combo reported")
+	ok(not run.playing, "not playing")
+	run.gull.wobble = 0.0
+	run.gull.soak()
+	eq(results.size(), 1, "a second soak does not finish again")
+	run.finish(false)
+	eq(results.size(), 1, "finish after the end reports nothing")
+
+
+func test_end_freezes_the_gull_and_humans() -> void:
+	var run := await Fixtures.start_run(self)
+	run.wind = Wind.steady(Vector3.ZERO)
+	await step(2)
+	run.finish(false)
+	var gull_at := run.gull.position
+	var human_at := run.humans.humans[0].global_position
+	await step(AFTER_END_FRAMES)
+	eq(run.gull.position, gull_at, "Gull stopped")
+	eq(run.humans.humans[0].global_position, human_at, "Humans stopped")
+
+
+func test_end_stops_squirters_and_their_shots() -> void:
+	var run := await Fixtures.start_run(self)
+	var human: Human = run.humans.humans[0]
+	var squirter := run.humans.arm(human)
+	var shot := WaterShot.new()
+	squirter.add_child(shot)
+	shot.fire(Vector3(0, 30, 0), Vector3(0, 0, 40))
+	run.finish(true)
+	var shot_at := shot.global_position
+	await step(10)
+	eq(shot.global_position, shot_at, "the shot in the air stopped")
+	ok(not squirter.can_process(), "squirter stopped")
+
+
+func test_no_scoring_after_the_end() -> void:
+	var run := await Fixtures.start_run(self)
+	run.scorekeeper.hit(Human.Zone.HEAD, Human.Protection.NONE)
+	for i in 2:
+		run.spawn_poop(LOW_DROP + Vector3(i * 5, 0, 0), Vector3.ZERO)
+	run.finish(false)
+	var splats := tree.get_nodes_in_group(Splat.GROUP).size()
+	await step(AFTER_END_FRAMES)
+	eq(run.scorekeeper.score, 100, "score unchanged")
+	eq(run.scorekeeper.combo, 1, "two misses after the end do not reset the Combo")
+	eq(tree.get_nodes_in_group(Splat.GROUP).size(), splats, "no new Splat")
+
+
+func test_time_shows_in_the_hud() -> void:
+	var run := await Fixtures.start_run(self)
+	var label: Label = run.get_node("Hud/%Time")
+	eq(Hud.time_text(119.2), "2:00", "119.2 s rounds up")
+	eq(Hud.time_text(59.0), "0:59", "seconds are padded")
+	eq(Hud.time_text(0.0), "0:00", "zero")
+	eq(Hud.time_text(-1.0), "0:00", "never negative")
+	await step(2)
+	eq(label.text, HUD_START_TIME, "full time at the start")
+	run.time_left = 9.5
+	await step(2)
+	eq(label.text, "0:10", "shows 0:10")
+	eq(label.get_theme_color("font_color"), Hud.LOW_TIME_COLOR, "red under 10 s")
+	run.time_left = 30.0
+	await step(2)
+	eq(label.get_theme_color("font_color"), HudStyle.FONT_COLOR, "white again above 10 s")
+
+
+func test_results_show_score() -> void:
+	var results: Results = add(load("res://main/results.tscn").instantiate())
+	await step(1)
+	results.show_result({score = 1250, best_combo = 7, knocked_out = false})
+	eq((results.get_node("%Score") as Label).text, "1250", "score")
+	eq((results.get_node("%BestCombo") as Label).text, "7", "best Combo")
+	eq((results.get_node("%Title") as Label).text, "Time's up!", "title on time")
+	results.show_result({score = 5, best_combo = 0, knocked_out = true})
+	eq((results.get_node("%Title") as Label).text, "Too soggy to fly!", "title when knocked out")
+	var restarted := [0]
+	var menu := [0]
+	results.restart.connect(func() -> void: restarted[0] += 1)
+	results.menu.connect(func() -> void: menu[0] += 1)
+	(results.get_node("%Restart") as Button).pressed.emit()
+	(results.get_node("%Menu") as Button).pressed.emit()
+	eq(restarted[0], 1, "restart signal")
+	eq(menu[0], 1, "menu signal")

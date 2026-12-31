@@ -14,12 +14,17 @@ const EMPTY_HEART := "♡"
 ## The panel flashes this colour when HP drops, then fades back to white.
 const FLASH_COLOR := Color(1.0, 0.35, 0.35)
 const FLASH_TIME := 0.5
+## The time readout turns this colour when fewer than `LOW_TIME` seconds are left.
+const LOW_TIME_COLOR := Color(1.0, 0.3, 0.3)
+const LOW_TIME := 10.0
 
 @onready var _panel: PanelContainer = $Panel
+@onready var _time: Label = %Time
 @onready var _score: Label = %Score
 @onready var _combo: Label = %Combo
 @onready var _hp: Label = %Hp
 var _last_hp := -1
+var _last_time_text := ""
 var _flash: Tween
 var _last_score := 0
 var _last_combo := 0
@@ -31,6 +36,12 @@ static func hearts_text(hp: int, max_hp: int) -> String:
 	return HEART.repeat(clampi(hp, 0, max_hp)) + EMPTY_HEART.repeat(max_hp - clampi(hp, 0, max_hp))
 
 
+## `seconds` left as minutes and seconds, rounded up so `0:00` means the time is over: `1:59`.
+static func time_text(seconds: float) -> String:
+	var whole := maxi(ceili(seconds), 0)
+	return "%d:%02d" % [whole / 60, whole % 60]
+
+
 ## The text for a Combo of `combo` Hits.
 static func combo_text(combo: int) -> String:
 	return "Combo %d  x%d" % [combo, Scoring.multiplier(combo)]
@@ -39,8 +50,17 @@ static func combo_text(combo: int) -> String:
 func _ready() -> void:
 	_panel.position = Vector2(MARGIN, MARGIN)
 	_panel.add_theme_stylebox_override("panel", HudStyle.panel(PANEL_PADDING))
-	for label in [_score, _combo, _hp]:
+	for label in [_time, _score, _combo, _hp]:
 		HudStyle.style_label(label, FONT_SIZE)
+
+
+## Shows the time left, red when under `LOW_TIME`. Cheap to call every frame.
+func show_time(seconds: float) -> void:
+	var text := time_text(seconds)
+	if text != _last_time_text:
+		_last_time_text = text
+		_time.text = text
+	_time.add_theme_color_override("font_color", LOW_TIME_COLOR if seconds < LOW_TIME else HudStyle.FONT_COLOR)
 
 
 ## Shows the Score and Combo of `run.scorekeeper`; the Combo is hidden at 0. A value that grew pulses.

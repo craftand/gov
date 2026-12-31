@@ -5,10 +5,15 @@ extends Node3D
 signal started
 ## Emitted when a Poop lands (`hit` is the ray result) or expires (`hit` is empty).
 signal poop_landed(hit: Dictionary)
+## Emitted once when the time runs out or the Gull is knocked out: `{score: int, best_combo: int, knocked_out: bool}`.
+signal finished(result: Dictionary)
 
 ## Seconds between Poops while `drop_poop` is held.
 const POOP_INTERVAL := 0.25
 
+## Seconds a Run lasts.
+var duration := 120.0
+var time_left := 120.0
 var playing := false
 var map: MapData
 var gull: Gull
@@ -41,6 +46,7 @@ func _ready() -> void:
 	aim.humans = humans
 	humans.relocated.connect(func(human: Human) -> void: human.clear_splats())
 	gull.hp_changed.connect(func(_hp: int) -> void: _hud.refresh(self))
+	gull.knocked_out.connect(finish.bind(true))
 
 
 ## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind and the Reticle error only.
@@ -53,6 +59,9 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	aim.reseed(run_seed)
 	gull.bounds = map_data.bounds
 	playing = false
+	humans.process_mode = Node.PROCESS_MODE_INHERIT
+	time_left = duration
+	_hud.show_time(time_left)
 	gull.reset()
 	_poop_cooldown = 0.0
 	_drop_requested = false
@@ -80,6 +89,11 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if playing:
+		time_left = maxf(time_left - delta, 0.0)
+		_hud.show_time(time_left)
+		if time_left <= 0.0:
+			finish(false)
+			return
 		wind.advance(delta)
 		gull.wind = wind.current
 		_wind_hud.show_wind(wind.current, gull.rotation.y)
@@ -93,6 +107,17 @@ func _physics_process(delta: float) -> void:
 			_drop_requested = false
 
 
+## Ends the Run once: stops the Gull and every Human with its Squirters and Water shots, and reports the result.
+## Poops still in the air land without scoring.
+func finish(knocked_out: bool) -> void:
+	if not playing:
+		return
+	playing = false
+	gull.set_physics_process(false)
+	humans.process_mode = Node.PROCESS_MODE_DISABLED
+	finished.emit({score = scorekeeper.score, best_combo = scorekeeper.best_combo, knocked_out = knocked_out})
+
+
 ## Drops a Poop that keeps the Wind of this moment.
 func spawn_poop(start: Vector3, velocity: Vector3) -> Poop:
 	var poop := Poop.new()
@@ -103,6 +128,8 @@ func spawn_poop(start: Vector3, velocity: Vector3) -> Poop:
 
 
 func _on_poop_landed(hit: Dictionary) -> void:
+	if not playing:
+		return
 	var human := Human.from_hit(hit)
 	if human != null:
 		var zone := Human.zone_of(hit) as Human.Zone

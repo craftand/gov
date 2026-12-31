@@ -21,6 +21,9 @@
 - **Wind**: a random force that pushes the gull and bends Poop trajectories. Part of **Weather**.
 - **Weather**: random conditions (clear, rain, gusts) that change control and firing.
 - **Run**: one timed score-attack round.
+- **Knock-out**: the end of a Run when the Gull's Hit points reach 0. The other end is the time limit.
+- **Results**: the screen after a Run: how it ended, the Score and the best Combo, with restart and back to the Menu.
+- **Menu**: the first screen: the title, the Difficulty choice, the controls hint, the map credit and Quit.
 - **Score**: a Run's points: each Hit earns its Hit Zone's points, cut by Protection, times the Combo multiplier.
 - **Combo**: a chain of consecutive Hits that multiplies score. The multiplier rises by 1 every 3 Hits up to x5; two misses in a row end the chain.
 - **Map**: a playable city area built from a **MapData** file.
