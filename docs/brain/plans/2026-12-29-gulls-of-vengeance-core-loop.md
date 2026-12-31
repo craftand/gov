@@ -106,6 +106,8 @@ Live: OK (user play-test: looks and feels good; better Splats wanted later)
 Live: n/a (no play-test planned; bake reclassified living_street/traffic_island, sidewalks 1048 to 1023)
 **S7 Reviewed:** APPROVED; follow-ups 65629f7 and ec70a0e re-reviewed, 0 critical; minor ruled (SpeechBubble follows a relocated Human for up to 1.6 s; second react() mid-hop snaps to rest; surviving mutations: react() tween kill, CORE_RAISE) (e0a37d2..ec70a0e) check: green @ec70a0e
 Live: OK (user play-test: hits look like poop, reactions visible, HUD readable; Lock-on is hard to use and has little visual cue, left as is and may be removed later)
+**S8 Reviewed:** CHANGES_REQUIRED fixed (standards; spec and red team approved); re-review APPROVED, 0 critical, 8 of 8 mutations caught; minor ruled (knocked_out has no listener until Task 16; cooldown counts down out of range; 3D range makes y 45 reachable only within about 12 m horizontally) (b0df028..49a54fc) check: green @49a54fc
+Live: PENDING (user play-test of blasters, shots, soak shake and hearts)
 
 ---
 
