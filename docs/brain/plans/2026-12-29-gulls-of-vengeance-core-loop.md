@@ -108,6 +108,8 @@ Live: n/a (no play-test planned; bake reclassified living_street/traffic_island,
 Live: OK (user play-test: hits look like poop, reactions visible, HUD readable; Lock-on is hard to use and has little visual cue, left as is and may be removed later)
 **S8 Reviewed:** CHANGES_REQUIRED fixed (standards; spec and red team approved); re-review APPROVED, 0 critical, 8 of 8 mutations caught; minor ruled (knocked_out has no listener until Task 16; cooldown counts down out of range; 3D range makes y 45 reachable only within about 12 m horizontally) (b0df028..49a54fc) check: green @49a54fc
 Live: PENDING (user play-test of blasters, shots, soak shake and hearts)
+**S9 Reviewed:** AUDIT_PASSED after 1 fix wave (standards, spec and red team approved; Results input guard added; 4 of 4 new mutations caught; fix diff checked by the coordinator) (c8c6860..9a5c7e9) check: green @9a5c7e9
+Live: PENDING (user plays a whole Run: menu, timer, knock-out and time-up results, restart, back to menu, quit)
 
 ---
 
