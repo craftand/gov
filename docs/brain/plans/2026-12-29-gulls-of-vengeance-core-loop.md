@@ -104,6 +104,8 @@ Live: OK (user play-test: flight, camera, pause, no shimmer; Wind made stronger 
 Live: OK (user play-test: looks and feels good; better Splats wanted later)
 **S6 Reviewed:** CHANGES_REQUIRED fixed; re-review 0 critical, 0 important; minor ruled (Humans bunch at cut ends in sparse areas; begin worst frame ~38 ms behind Loading; old relocated connection not dropped on spawner swap) (f965324..4c65821) check: green @4c65821
 Live: n/a (no play-test planned; bake reclassified living_street/traffic_island, sidewalks 1048 to 1023)
+**S7 Reviewed:** APPROVED; follow-ups 65629f7 and ec70a0e re-reviewed, 0 critical; minor ruled (SpeechBubble follows a relocated Human for up to 1.6 s; second react() mid-hop snaps to rest; surviving mutations: react() tween kill, CORE_RAISE) (e0a37d2..ec70a0e) check: green @ec70a0e
+Live: OK (user play-test: hits look like poop, reactions visible, HUD readable; Lock-on is hard to use and has little visual cue, left as is and may be removed later)
 
 ---
 
