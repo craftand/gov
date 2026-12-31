@@ -12,12 +12,15 @@ const PANEL_PADDING := 32
 const ROW_GAP := 16
 const TIMES_UP := "Time's up!"
 const KNOCKED_OUT := "Too soggy to fly!"
+## Seconds after `show_result` in which the buttons ignore presses, so a click meant for the Gull cannot skip the Score.
+const INPUT_GUARD := 0.5
 
 @onready var _title: Label = %Title
 @onready var _score: Label = %Score
 @onready var _best_combo: Label = %BestCombo
 @onready var _restart: Button = %Restart
 @onready var _menu: Button = %Menu
+var _guarded := false
 
 
 func _ready() -> void:
@@ -30,8 +33,8 @@ func _ready() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	for button in [_restart, _menu]:
 		HudStyle.style_button(button, BUTTON_FONT_SIZE)
-	_restart.pressed.connect(restart.emit)
-	_menu.pressed.connect(menu.emit)
+	_restart.pressed.connect(func() -> void: _press(restart))
+	_menu.pressed.connect(func() -> void: _press(menu))
 
 
 ## Shows `result` (as in `Run.finished`) and focuses Restart.
@@ -41,3 +44,12 @@ func show_result(result: Dictionary) -> void:
 	_best_combo.text = str(result.best_combo)
 	show()
 	_restart.grab_focus()
+	_guarded = true
+	# Ignores a paused tree, and `Results` itself never pauses.
+	await get_tree().create_timer(INPUT_GUARD, true).timeout
+	_guarded = false
+
+
+func _press(choice: Signal) -> void:
+	if not _guarded:
+		choice.emit()

@@ -22,6 +22,11 @@ func _boot() -> Main:
 	return main
 
 
+## Waits out the Results' input guard.
+func _wait_guard() -> void:
+	await step(ceili(Results.INPUT_GUARD * 60.0) + 10)
+
+
 func _knock_out(main: Main) -> void:
 	main.run.gull.hp = 1
 	main.run.gull.soak()
@@ -76,6 +81,7 @@ func test_results_and_restart() -> void:
 	eq((main.results.get_node("%Score") as Label).text, "100", "score shown")
 	eq((main.results.get_node("%Title") as Label).text, "Too soggy to fly!", "title")
 	ok(not main.is_flying(), "mouse is free on the results")
+	await _wait_guard()
 	(main.results.get_node("%Restart") as Button).pressed.emit()
 	await step(1)
 	ok(not is_instance_valid(old), "the old Run is freed")
@@ -104,6 +110,7 @@ func test_back_to_menu() -> void:
 	await _wait_playing(main)
 	var old := main.run
 	_knock_out(main)
+	await _wait_guard()
 	(main.results.get_node("%Menu") as Button).pressed.emit()
 	await step(1)
 	ok(main.menu.visible, "menu shown")
@@ -112,6 +119,16 @@ func test_back_to_menu() -> void:
 	ok(not is_instance_valid(old), "the old Run is freed")
 	ok(main.menu.get_node("%Normal").has_focus(), "Normal focused again")
 	ok(not main.is_flying(), "mouse is free")
+
+
+func test_a_paused_run_frees_the_mouse() -> void:
+	var main := await _start_main()
+	ok(main.is_flying(), "flying while playing")
+	main.set_paused(true)
+	ok(not main.is_flying(), "not flying while paused")
+	main.set_paused(false)
+	ok(main.is_flying(), "flying again once resumed")
+	tree.paused = false
 
 
 func test_no_pause_on_menu() -> void:

@@ -25,6 +25,7 @@ const LOW_TIME := 10.0
 @onready var _hp: Label = %Hp
 var _last_hp := -1
 var _last_time_text := ""
+var _time_low := false
 var _flash: Tween
 var _last_score := 0
 var _last_combo := 0
@@ -39,7 +40,7 @@ static func hearts_text(hp: int, max_hp: int) -> String:
 ## `seconds` left as minutes and seconds, rounded up so `0:00` means the time is over: `1:59`.
 static func time_text(seconds: float) -> String:
 	var whole := maxi(ceili(seconds), 0)
-	return "%d:%02d" % [whole / 60, whole % 60]
+	return "%d:%02d" % [floori(whole / 60.0), whole % 60]
 
 
 ## The text for a Combo of `combo` Hits.
@@ -60,7 +61,10 @@ func show_time(seconds: float) -> void:
 	if text != _last_time_text:
 		_last_time_text = text
 		_time.text = text
-	_time.add_theme_color_override("font_color", LOW_TIME_COLOR if seconds < LOW_TIME else HudStyle.FONT_COLOR)
+	var low := seconds < LOW_TIME
+	if low != _time_low:
+		_time_low = low
+		_time.add_theme_color_override("font_color", LOW_TIME_COLOR if low else HudStyle.FONT_COLOR)
 
 
 ## Shows the Score and Combo of `run.scorekeeper`; the Combo is hidden at 0. A value that grew pulses.

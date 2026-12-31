@@ -406,6 +406,7 @@ const HUD_START_TIME := "2:00"
 const HUD_END_FRAMES := 60
 const LOW_DROP := Vector3(0, 6, 0)
 const AFTER_END_FRAMES := 120
+const GUARD_MARGIN := 10
 
 
 func _watch_finished(run: Run) -> Array:
@@ -513,6 +514,7 @@ func test_results_show_score() -> void:
 	var results: Results = add(load("res://main/results.tscn").instantiate())
 	await step(1)
 	results.show_result({score = 1250, best_combo = 7, knocked_out = false})
+	ok((results.get_node("%Restart") as Button).has_focus(), "Restart has the focus")
 	eq((results.get_node("%Score") as Label).text, "1250", "score")
 	eq((results.get_node("%BestCombo") as Label).text, "7", "best Combo")
 	eq((results.get_node("%Title") as Label).text, "Time's up!", "title on time")
@@ -524,5 +526,18 @@ func test_results_show_score() -> void:
 	results.menu.connect(func() -> void: menu[0] += 1)
 	(results.get_node("%Restart") as Button).pressed.emit()
 	(results.get_node("%Menu") as Button).pressed.emit()
-	eq(restarted[0], 1, "restart signal")
-	eq(menu[0], 1, "menu signal")
+	eq(restarted[0], 0, "a press inside the guard does nothing")
+	eq(menu[0], 0, "a press inside the guard does nothing on Menu")
+	await step(ceili(Results.INPUT_GUARD * FRAMES_PER_SECOND) + GUARD_MARGIN)
+	(results.get_node("%Restart") as Button).pressed.emit()
+	(results.get_node("%Menu") as Button).pressed.emit()
+	eq(restarted[0], 1, "restart signal after the guard")
+	eq(menu[0], 1, "menu signal after the guard")
+
+
+func test_begin_again_wakes_the_humans() -> void:
+	var run := await Fixtures.start_run(self)
+	run.finish(false)
+	ok(not run.humans.can_process(), "Humans stopped at the end")
+	await run.begin(Fixtures.small_map(), 2, Difficulty.easy())
+	ok(run.humans.can_process(), "Humans walk again after a new begin")

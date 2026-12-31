@@ -13,7 +13,8 @@ const POOP_INTERVAL := 0.25
 
 ## Seconds a Run lasts.
 var duration := 120.0
-var time_left := 120.0
+## Seconds left; starts at `duration`.
+var time_left := duration
 var playing := false
 var map: MapData
 var gull: Gull

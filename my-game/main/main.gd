@@ -42,6 +42,7 @@ func _notification(what: int) -> void:
 		if run.playing:
 			set_paused(true)
 		else:
+			# Also true on Results or while loading; harmless, since `start_with` clears it.
 			_pause_on_start = true
 
 
