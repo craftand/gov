@@ -12,7 +12,7 @@ albedo_color = Color(0.55, 0.58, 0.62, 1)
 albedo_color = Color(1, 0.6, 0.1, 1)
 
 [sub_resource type="SphereShape3D" id="shape"]
-radius = 0.5
+radius = 0.8
 
 [sub_resource type="CapsuleMesh" id="body"]
 material = SubResource("white")

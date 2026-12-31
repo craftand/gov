@@ -38,3 +38,11 @@ static func keep_humans(run: Run, count: int) -> Array[Human]:
 	while run.humans.humans.size() > count:
 		run.humans.humans.pop_back().free()
 	return run.humans.humans
+
+
+## Takes the Squirter off every Human, so a test knows nobody will fire.
+static func disarm_all(run: Run) -> void:
+	for human in run.humans.humans:
+		if human.squirter != null:
+			human.squirter.free()
+			human.squirter = null

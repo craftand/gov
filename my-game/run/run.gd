@@ -8,6 +8,7 @@ signal poop_landed(hit: Dictionary)
 
 ## Seconds between Poops while `drop_poop` is held.
 const POOP_INTERVAL := 0.25
+const HUMAN_COUNT := 60
 
 var playing := false
 var map: MapData
@@ -40,6 +41,7 @@ func _ready() -> void:
 	aim.gull = gull
 	aim.humans = humans
 	humans.relocated.connect(func(human: Human) -> void: human.clear_splats())
+	gull.hp_changed.connect(func(_hp: int) -> void: _hud.refresh(self))
 
 
 ## A coroutine: builds the Map, then sets `playing` and emits `started`. `run_seed` feeds the Wind and the Reticle error only.
@@ -59,7 +61,7 @@ func begin(map_data: MapData, run_seed: int, difficulty := Difficulty.normal()) 
 	await _builder.build(map_data)
 	_building = false
 	print("Run: built %s, max frame %.1f ms, %d yields" % [map_data.name, max_build_frame_ms, _builder.yields])
-	await humans.begin(map_data, run_seed, gull)
+	await humans.begin(map_data, run_seed, gull, Run.HUMAN_COUNT, difficulty.squirter_spread_deg)
 	playing = true
 	gull.set_physics_process(true)
 	started.emit()

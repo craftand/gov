@@ -17,3 +17,7 @@ text = "0"
 unique_name_in_owner = true
 visible = false
 text = "Combo 0  x1"
+
+[node name="Hp" type="Label" parent="Panel/Rows"]
+unique_name_in_owner = true
+text = "♥♥♥♥♥"

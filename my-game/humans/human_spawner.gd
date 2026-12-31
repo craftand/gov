@@ -26,6 +26,10 @@ const MIN_PIECE_LENGTH := 10.0
 const CELL_SIZE := 64.0
 ## Seconds of listing work per frame while `begin` is cutting up the sidewalks.
 const SLICE_SECONDS := 0.008
+## Share of Humans that carry a Squirter.
+const SQUIRTER_CHANCE := 0.25
+## Mixed into the Run seed so the squirters use their own random numbers and leave the crowd as it was.
+const SQUIRTER_SEED_MASK := 0x5155
 const HAT_CHANCE := 0.25
 const COAT_CHANCE := 0.25
 const MIN_SHIRT_SATURATION := 0.3
@@ -39,6 +43,8 @@ var humans: Array[Human] = []
 
 var _gull: Gull
 var _rng := RandomNumberGenerator.new()
+var _squirter_rng := RandomNumberGenerator.new()
+var _spread_deg := 4.0
 var _paths: Array[PackedVector2Array] = []
 ## For each spot: its path, how far along it, and where that is on the ground.
 var _spot_paths := PackedInt32Array()
@@ -52,12 +58,15 @@ var _slice_start := 0
 
 
 ## A coroutine: replaces any crowd with up to `count` Humans near the Gull; none when the Map has no sidewalk in reach.
-func begin(map: MapData, spawn_seed: int, gull: Gull, count := 60) -> void:
+## A quarter of them get a Squirter whose shots are off by up to `spread_deg` degrees.
+func begin(map: MapData, spawn_seed: int, gull: Gull, count := 60, spread_deg := 4.0) -> void:
 	for human in humans:
 		human.free()
 	humans.clear()
 	_gull = gull
 	_rng.seed = spawn_seed
+	_squirter_rng.seed = spawn_seed ^ SQUIRTER_SEED_MASK
+	_spread_deg = spread_deg
 	await _list_spots(map)
 	for i in count:
 		var spot := _pick_spot(true)
@@ -75,6 +84,21 @@ func begin(map: MapData, spawn_seed: int, gull: Gull, count := 60) -> void:
 		add_child(human)
 		humans.append(human)
 		_put(human, spot)
+		if _squirter_rng.randf() < SQUIRTER_CHANCE:
+			arm(human)
+
+
+## Gives `human` (which must be in the tree) a Squirter aimed at the Gull, replacing any it has.
+func arm(human: Human) -> Squirter:
+	if human.squirter != null:
+		human.squirter.free()
+	var squirter := Squirter.new()
+	squirter.gull = _gull
+	squirter.spread_deg = _spread_deg
+	squirter.rng.seed = _squirter_rng.randi()
+	human.squirter = squirter
+	human.add_child(squirter)
+	return squirter
 
 
 ## The Human nearest to `point` on the ground and within `max_distance` of it, or null.
@@ -96,6 +120,8 @@ func _physics_process(_delta: float) -> void:
 			var spot := _pick_spot(false)
 			if spot >= 0:
 				_put(human, spot)
+				if human.squirter != null:
+					human.squirter.reset()
 				relocated.emit(human)
 
 

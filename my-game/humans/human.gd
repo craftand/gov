@@ -60,6 +60,8 @@ var speed := 1.4
 var protection := 0
 ## The horizontal velocity, for Lock-on to lead the target.
 var velocity := Vector3.ZERO
+## The Water squirter this Human carries, or null.
+var squirter: Squirter
 
 var _path := PackedVector2Array()
 ## Distance along the path to the start of each point.
