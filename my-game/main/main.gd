@@ -1,10 +1,15 @@
 class_name Main
 extends Node
-## Screen flow. For now it starts a Run on the uptown Map straight away, and owns pausing.
+## Screen flow: the Menu starts a Run, the Run ends in the Results, which restart it or go back to the Menu. Owns pausing and the mouse.
 
 const MAP_PATH := "res://maps/saint_john_uptown.json"
 
 var run: Run
+var menu: Menu
+var results: Results
+## Loaded on first use and kept, so a restart does not read the file again.
+var _map: MapData
+var _difficulty := Difficulty.normal()
 ## Focus was lost while the Run was still loading; pause once it starts.
 var _pause_on_start := false
 
@@ -14,7 +19,13 @@ var _pause_on_start := false
 
 
 func _ready() -> void:
-	start_run()
+	menu = $Menu
+	results = $Results
+	menu.start.connect(start_run)
+	menu.quit_requested.connect(get_tree().quit)
+	results.restart.connect(func() -> void: start_run(_difficulty))
+	results.menu.connect(show_menu)
+	show_menu()
 
 
 func _input(event: InputEvent) -> void:
@@ -46,15 +57,27 @@ static func load_problem(map: MapData) -> String:
 	return "Could not load the map." if map == null else ""
 
 
-func start_run() -> void:
-	start_with(MapData.load_file(MAP_PATH))
+## Starts a Run on the uptown Map.
+func start_run(difficulty: Difficulty) -> void:
+	if _map == null:
+		_map = MapData.load_file(MAP_PATH)
+	start_with(_map, difficulty)
 
 
-func start_with(map: MapData) -> void:
-	if run != null:
-		remove_child(run)
-		run.queue_free()
-		run = null
+## Back to the Menu; any Run is freed.
+func show_menu() -> void:
+	_free_run()
+	_loading.hide()
+	results.hide()
+	menu.open()
+	set_paused(false)
+
+
+func start_with(map: MapData, difficulty := Difficulty.normal()) -> void:
+	_free_run()
+	_difficulty = difficulty
+	menu.hide()
+	results.hide()
 	set_paused(false)
 	_pause_on_start = false
 	var problem := load_problem(map)
@@ -65,7 +88,20 @@ func start_with(map: MapData) -> void:
 	run = load("res://run/run.tscn").instantiate()
 	add_child(run)
 	run.started.connect(_on_run_started)
-	run.begin(map, randi())
+	run.finished.connect(_on_run_finished)
+	run.begin(map, randi(), difficulty)
+
+
+func _on_run_finished(result: Dictionary) -> void:
+	results.show_result(result)
+	_update_mouse()
+
+
+func _free_run() -> void:
+	if run != null:
+		remove_child(run)
+		run.queue_free()
+		run = null
 
 
 func _on_run_started() -> void:
@@ -74,6 +110,10 @@ func _on_run_started() -> void:
 	_pause_on_start = false
 
 
+## Whether a Run is being flown right now, which is when the mouse is captured.
+func is_flying() -> bool:
+	return run != null and run.playing and not get_tree().paused
+
+
 func _update_mouse() -> void:
-	var flying := run != null and run.playing and not get_tree().paused
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if flying else Input.MOUSE_MODE_VISIBLE
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if is_flying() else Input.MOUSE_MODE_VISIBLE
